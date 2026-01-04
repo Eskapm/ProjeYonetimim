@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useProjectContext } from "@/hooks/use-project-context";
@@ -66,6 +67,7 @@ import { useToast } from "@/hooks/use-toast";
 import { PrintButton } from "@/components/print-button";
 import { ExportToExcel } from "@/components/export-to-excel";
 import { PrintHeader } from "@/components/print-header";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 const taskFormSchema = insertTaskSchema.extend({
   checklist: z.array(z.object({
@@ -101,8 +103,10 @@ const statusIcons: Record<string, typeof Clock> = {
 export default function WorkSchedule() {
   const { toast } = useToast();
   const { activeProjectId } = useProjectContext();
+  const [location, setLocation] = useLocation();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [deleteTaskId, setDeleteTaskId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
@@ -239,10 +243,40 @@ export default function WorkSchedule() {
   };
 
   const handleDelete = (id: string) => {
-    if (confirm("Bu görevi silmek istediğinizden emin misiniz?")) {
-      deleteTaskMutation.mutate(id);
+    setDeleteTaskId(id);
+  };
+
+  const confirmDelete = () => {
+    if (deleteTaskId) {
+      deleteTaskMutation.mutate(deleteTaskId);
+      setDeleteTaskId(null);
     }
   };
+
+  // Handle URL parameters for edit/delete from project detail page
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const editId = searchParams.get("edit");
+    const deleteId = searchParams.get("delete");
+
+    if (editId && tasks) {
+      const taskToEdit = tasks.find(t => t.id === editId);
+      if (taskToEdit) {
+        handleEdit(taskToEdit);
+        // Clean URL
+        setLocation("/is-programi");
+      }
+    }
+
+    if (deleteId && tasks) {
+      const taskToDelete = tasks.find(t => t.id === deleteId);
+      if (taskToDelete) {
+        setDeleteTaskId(deleteId);
+        // Clean URL
+        setLocation("/is-programi");
+      }
+    }
+  }, [tasks, setLocation]);
 
   const handleDialogChange = (open: boolean) => {
     setIsDialogOpen(open);
@@ -349,7 +383,7 @@ export default function WorkSchedule() {
               <h1 className="text-4xl font-bold text-foreground">İş Programı</h1>
               <p className="text-sm text-muted-foreground mt-2">Görev yönetimi ve takip sistemi</p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 no-print">
               <ExportToExcel
                 data={filteredAndSortedTasks.map(task => ({
                   "Görev": task.title,
@@ -364,9 +398,8 @@ export default function WorkSchedule() {
                 }))}
                 filename="is-programi"
                 sheetName="Görevler"
-                className="no-print"
               />
-              <PrintButton className="no-print" />
+              <PrintButton />
               <Dialog open={isDialogOpen} onOpenChange={handleDialogChange}>
               <DialogTrigger asChild>
                 <Button
@@ -945,6 +978,21 @@ export default function WorkSchedule() {
           )}
         </div>
       </div>
+
+      <AlertDialog open={!!deleteTaskId} onOpenChange={(open) => !open && setDeleteTaskId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Görevi Sil</AlertDialogTitle>
+            <AlertDialogDescription>
+              Bu görevi silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>İptal</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete}>Sil</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

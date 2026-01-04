@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/select";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, type BudgetItem, type InsertBudgetItem, projectStatusEnum, contractTypeEnum, insertBudgetItemSchema, budgetItemStatusEnum, isGrubuEnum, rayicGrubuEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, type BudgetItem, type InsertBudgetItem, type Task, projectStatusEnum, contractTypeEnum, insertBudgetItemSchema, budgetItemStatusEnum, isGrubuEnum, rayicGrubuEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -87,6 +87,14 @@ export default function ProjectDetail() {
     },
     enabled: !!projectId,
   });
+
+  // Fetch tasks for this project
+  const { data: allTasks = [] } = useQuery<Task[]>({
+    queryKey: ["/api/tasks"],
+  });
+
+  // Filter tasks for this project
+  const projectTasks = allTasks.filter(task => task.projectId === projectId);
 
   // Project form setup
   const form = useForm<InsertProject>({
@@ -286,25 +294,25 @@ export default function ProjectDetail() {
     return <div className="container mx-auto p-6">Proje bulunamadı</div>;
   }
 
-  const mockTasks = [
-    {
-      id: "1",
-      name: "Temel kazısı ve beton dökümü",
-      startDate: "01.02.2024",
-      endDate: "15.02.2024",
-      status: "Tamamlandı",
-      responsible: "Mehmet Aydın",
-      notes: "Hava şartları nedeniyle 2 gün gecikme yaşandı",
-    },
-    {
-      id: "2",
-      name: "Kolon ve kiriş imalatı",
-      startDate: "16.02.2024",
-      endDate: "10.03.2024",
-      status: "Devam Ediyor",
-      responsible: "Ali Yılmaz",
-    },
-  ];
+  // Convert tasks to TaskList format
+  const formattedTasks = projectTasks.map(task => ({
+    id: task.id,
+    name: task.title,
+    startDate: task.startDate || "-",
+    endDate: task.dueDate || "-",
+    status: task.status,
+    responsible: task.assignedTo || undefined,
+    notes: task.description || undefined,
+  }));
+
+  // Task handlers
+  const handleEditTask = (taskId: string) => {
+    setLocation(`/is-programi?edit=${taskId}`);
+  };
+
+  const handleDeleteTask = (taskId: string) => {
+    setLocation(`/is-programi?delete=${taskId}`);
+  };
 
   const mockTimesheets = [
     {
@@ -523,9 +531,9 @@ export default function ProjectDetail() {
               </Button>
             </div>
             <TaskList
-              tasks={mockTasks}
-              onEdit={handleEdit}
-              onDelete={(id) => toast({ title: "Bilgi", description: "Görev silme işlemi için İş Programı sayfasını kullanın." })}
+              tasks={formattedTasks}
+              onEdit={handleEditTask}
+              onDelete={handleDeleteTask}
             />
           </div>
         </TabsContent>
