@@ -234,6 +234,27 @@ export default function Hakedis() {
     }
   }, [watchedProjectId, projects, payments, contracts, editingPayment, isDialogOpen]);
 
+  // Watch contractId for auto-fill when contract changes
+  const watchedContractId = form.watch("contractId");
+  
+  // Auto-fill rates from contract when contract is selected
+  useEffect(() => {
+    if (watchedContractId && isDialogOpen) {
+      const contract = contracts.find(c => c.id === watchedContractId);
+      if (contract) {
+        // Sözleşme tipine göre müteahhitlik oranı
+        if (contract.contractType === "Maliyet + Kar") {
+          const profitMargin = contract.profitMargin ? String(contract.profitMargin) : "0";
+          form.setValue("contractorFeeRate", profitMargin);
+        } else {
+          form.setValue("contractorFeeRate", "0");
+        }
+        const advanceRate = contract.advanceDeductionRate ? String(contract.advanceDeductionRate) : "0";
+        form.setValue("advanceDeductionRate", advanceRate);
+      }
+    }
+  }, [watchedContractId, contracts, isDialogOpen, form]);
+
   // Auto-set advance deduction rate to 0 if no remaining advance
   useEffect(() => {
     if (remainingAdvance.remaining <= 0) {
