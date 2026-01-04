@@ -1675,7 +1675,8 @@ export default function Hakedis() {
                   <p className="text-xs text-muted-foreground bg-muted/30 p-3 rounded-lg">
                     Sözleşmedeki iş kalemlerinin bu hakedişteki miktarlarını girin. Sıfır bırakılan kalemler hakedişe dahil edilmez.
                   </p>
-                  <div className="border rounded-lg max-h-80 overflow-y-auto">
+                  {/* Sözleşme Kalemleri */}
+                  <div className="border rounded-lg max-h-60 overflow-y-auto">
                     <Table>
                       <TableHeader className="sticky top-0 bg-background z-10">
                         <TableRow>
@@ -1731,62 +1732,125 @@ export default function Hakedis() {
                             </TableRow>
                           );
                         })}
-                        
-                        {/* Custom added items (sözleşme dışı) */}
-                        {Object.keys(lineItemQuantities)
-                          .filter(key => key.startsWith("newName_"))
-                          .map((nameKey, index) => {
-                            const itemIndex = nameKey.replace("newName_", "");
-                            const itemName = lineItemQuantities[nameKey] || "";
-                            const unit = lineItemQuantities[`newUnit_${itemIndex}`] || "";
-                            const unitPrice = parseFloat(lineItemQuantities[`newPrice_${itemIndex}`] || "0");
-                            const qty = parseFloat(lineItemQuantities[`new_${itemIndex}`] || "0");
-                            const itemTotal = qty * unitPrice;
-                            
-                            return (
-                              <TableRow key={nameKey} className="bg-blue-50 dark:bg-blue-900/10">
-                                <TableCell className="text-sm font-mono">+</TableCell>
-                                <TableCell className="text-sm font-medium">
-                                  {itemName}
-                                  <Badge variant="outline" className="ml-2 text-xs">Sözleşme Dışı</Badge>
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">{unit}</TableCell>
-                                <TableCell className="text-right font-mono text-sm">-</TableCell>
-                                <TableCell className="text-right font-mono text-sm text-muted-foreground">-</TableCell>
-                                <TableCell>
-                                  <Input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    className="w-24 h-8 text-sm font-mono"
-                                    value={lineItemQuantities[`new_${itemIndex}`] || "0"}
-                                    onChange={(e) => {
-                                      setLineItemQuantities(prev => ({
-                                        ...prev,
-                                        [`new_${itemIndex}`]: e.target.value
-                                      }));
-                                    }}
-                                    data-testid={`input-qty-new-${itemIndex}`}
-                                  />
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-sm">
-                                  {unitPrice.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-sm font-semibold">
-                                  {itemTotal > 0 ? `${itemTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL` : "-"}
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
                       </TableBody>
                     </Table>
                   </div>
                   
-                  {/* Toplam */}
-                  <div className="flex justify-end p-3 bg-muted/50 rounded-lg">
+                  {/* Sözleşme Kalemleri Ara Toplamı */}
+                  {(() => {
+                    const contractItemsTotal = contractLineItems.reduce((sum, item) => {
+                      const qty = parseFloat(lineItemQuantities[item.id] || "0");
+                      return sum + (qty * parseFloat(item.unitPrice));
+                    }, 0);
+                    return contractItemsTotal > 0 ? (
+                      <div className="flex justify-end p-2 bg-green-50 dark:bg-green-900/10 rounded-lg border border-green-200 dark:border-green-800">
+                        <div className="text-right">
+                          <span className="text-sm text-muted-foreground mr-4">Sözleşme Kalemleri Toplamı:</span>
+                          <span className="text-base font-semibold font-mono text-green-700 dark:text-green-400">
+                            {contractItemsTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                          </span>
+                        </div>
+                      </div>
+                    ) : null;
+                  })()}
+                  
+                  {/* Sözleşme Dışı İşler Bölümü */}
+                  {Object.keys(lineItemQuantities).filter(key => key.startsWith("newName_")).length > 0 && (
+                    <div className="space-y-2 mt-4">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="secondary" className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300">
+                          Sözleşme Dışı İşler
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          Aşağıdaki kalemler sözleşmede tanımlı değildir
+                        </span>
+                      </div>
+                      <div className="border rounded-lg border-blue-200 dark:border-blue-800 overflow-hidden">
+                        <Table>
+                          <TableHeader className="bg-blue-50 dark:bg-blue-900/20">
+                            <TableRow>
+                              <TableHead className="w-12">No</TableHead>
+                              <TableHead>İş Kalemi</TableHead>
+                              <TableHead>Birim</TableHead>
+                              <TableHead className="w-28">Miktar</TableHead>
+                              <TableHead className="text-right">Birim Fiyat</TableHead>
+                              <TableHead className="text-right">Tutar</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {Object.keys(lineItemQuantities)
+                              .filter(key => key.startsWith("newName_"))
+                              .map((nameKey, index) => {
+                                const itemIndex = nameKey.replace("newName_", "");
+                                const itemName = lineItemQuantities[nameKey] || "";
+                                const unit = lineItemQuantities[`newUnit_${itemIndex}`] || "";
+                                const unitPrice = parseFloat(lineItemQuantities[`newPrice_${itemIndex}`] || "0");
+                                const qty = parseFloat(lineItemQuantities[`new_${itemIndex}`] || "0");
+                                const itemTotal = qty * unitPrice;
+                                
+                                return (
+                                  <TableRow key={nameKey} className="bg-blue-50/50 dark:bg-blue-900/10">
+                                    <TableCell className="text-sm font-mono">{index + 1}</TableCell>
+                                    <TableCell className="text-sm font-medium">{itemName}</TableCell>
+                                    <TableCell className="text-sm text-muted-foreground">{unit}</TableCell>
+                                    <TableCell>
+                                      <Input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        className="w-24 h-8 text-sm font-mono"
+                                        value={lineItemQuantities[`new_${itemIndex}`] || "0"}
+                                        onChange={(e) => {
+                                          setLineItemQuantities(prev => ({
+                                            ...prev,
+                                            [`new_${itemIndex}`]: e.target.value
+                                          }));
+                                        }}
+                                        data-testid={`input-qty-new-${itemIndex}`}
+                                      />
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-sm">
+                                      {unitPrice.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-sm font-semibold">
+                                      {itemTotal > 0 ? `${itemTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL` : "-"}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+                          </TableBody>
+                        </Table>
+                      </div>
+                      
+                      {/* Sözleşme Dışı İşler Ara Toplamı */}
+                      {(() => {
+                        const outOfContractTotal = Object.keys(lineItemQuantities)
+                          .filter(key => key.startsWith("newName_"))
+                          .reduce((sum, nameKey) => {
+                            const itemIndex = nameKey.replace("newName_", "");
+                            const qty = parseFloat(lineItemQuantities[`new_${itemIndex}`] || "0");
+                            const unitPrice = parseFloat(lineItemQuantities[`newPrice_${itemIndex}`] || "0");
+                            return sum + (qty * unitPrice);
+                          }, 0);
+                        return outOfContractTotal > 0 ? (
+                          <div className="flex justify-end p-2 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-200 dark:border-blue-800">
+                            <div className="text-right">
+                              <span className="text-sm text-muted-foreground mr-4">Sözleşme Dışı İşler Toplamı:</span>
+                              <span className="text-base font-semibold font-mono text-blue-700 dark:text-blue-400">
+                                {outOfContractTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                              </span>
+                            </div>
+                          </div>
+                        ) : null;
+                      })()}
+                    </div>
+                  )}
+                  
+                  {/* Genel Toplam */}
+                  <div className="flex justify-end p-3 bg-muted/50 rounded-lg border-2 border-primary/20 mt-4">
                     <div className="text-right">
-                      <span className="text-sm text-muted-foreground mr-4">Toplam Tutar:</span>
-                      <span className="text-lg font-bold font-mono">
+                      <span className="text-sm font-medium text-muted-foreground mr-4">GENEL TOPLAM:</span>
+                      <span className="text-xl font-bold font-mono text-primary">
                         {unitPriceTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                       </span>
                     </div>
