@@ -197,14 +197,34 @@ export default function Hakedis() {
   // Watch projectId for auto-fill when project changes in the form
   const watchedProjectId = form.watch("projectId");
 
-  // Auto-fill rates and payment number when project changes (only for new payments)
+  // Auto-fill when project changes (only for new payments)
   useEffect(() => {
     if (!editingPayment && watchedProjectId && isDialogOpen) {
       const project = projects.find(p => p.id === watchedProjectId);
       if (project) {
-        // Auto-fill rates from project settings
-        form.setValue("contractorFeeRate", project.profitMargin || "0");
-        form.setValue("advanceDeductionRate", project.advanceDeductionRate || "0");
+        // Müşteriye yönü için müşteriyi projeden al
+        const paymentDirection = form.watch("paymentDirection");
+        if (paymentDirection === "Müşteriye" && project.customerId) {
+          form.setValue("customerId", project.customerId);
+        }
+        
+        // Projenin sözleşmesini otomatik seç (tek sözleşme varsa)
+        const projectContracts = contracts.filter(c => c.projectId === watchedProjectId);
+        if (projectContracts.length === 1) {
+          const contract = projectContracts[0];
+          form.setValue("contractId", contract.id);
+          // Sözleşme tipine göre müteahhitlik oranı
+          if (contract.contractType === "Maliyet + Kar") {
+            form.setValue("contractorFeeRate", contract.profitMargin || "0");
+          } else {
+            form.setValue("contractorFeeRate", "0");
+          }
+          form.setValue("advanceDeductionRate", contract.advanceDeductionRate || "0");
+        } else {
+          // Birden fazla sözleşme varsa veya hiç yoksa projeden al
+          form.setValue("contractorFeeRate", "0");
+          form.setValue("advanceDeductionRate", project.advanceDeductionRate || "0");
+        }
         
         // Auto-increment payment number - calculate inline
         const projectPayments = payments.filter(p => p.projectId === watchedProjectId);
@@ -212,7 +232,7 @@ export default function Hakedis() {
         form.setValue("paymentNumber", nextPaymentNumber);
       }
     }
-  }, [watchedProjectId, projects, payments, editingPayment, isDialogOpen]);
+  }, [watchedProjectId, projects, payments, contracts, editingPayment, isDialogOpen]);
 
   // Auto-set advance deduction rate to 0 if no remaining advance
   useEffect(() => {
@@ -375,9 +395,20 @@ export default function Hakedis() {
     const project = projectId ? projects.find(p => p.id === projectId) : null;
     const nextPaymentNumber = getNextPaymentNumber(projectId);
     
-    // Auto-fill rates from project settings
-    const contractorFeeRate = project?.profitMargin || "0";
-    const advanceDeductionRate = project?.advanceDeductionRate || "0";
+    // Projenin sözleşmesini bul (tek sözleşme varsa)
+    const projectContracts = contracts.filter(c => c.projectId === projectId);
+    const autoContract = projectContracts.length === 1 ? projectContracts[0] : null;
+    
+    // Sözleşme tipine göre müteahhitlik oranı
+    let contractorFeeRate = "0";
+    let advanceDeductionRate = project?.advanceDeductionRate || "0";
+    
+    if (autoContract) {
+      if (autoContract.contractType === "Maliyet + Kar") {
+        contractorFeeRate = autoContract.profitMargin || "0";
+      }
+      advanceDeductionRate = autoContract.advanceDeductionRate || "0";
+    }
     
     form.reset({
       projectId: projectId,
@@ -391,7 +422,7 @@ export default function Hakedis() {
       contractorFeeRate: contractorFeeRate,
       advanceDeductionRate: advanceDeductionRate,
       paymentDirection: "Müşteriye",
-      contractId: null,
+      contractId: autoContract?.id || null,
       customerId: project?.customerId || null,
       subcontractorId: null,
     });
@@ -826,9 +857,28 @@ export default function Hakedis() {
                       <Select 
                         onValueChange={(value) => {
                           field.onChange(value);
-                          // Yön değiştiğinde ilgili tarafı temizle
+                          const projectId = form.watch("projectId");
+                          const project = projects.find(p => p.id === projectId);
+                          
                           if (value === "Müşteriye") {
                             form.setValue("subcontractorId", null);
+                            // Müşteriye yönünde müşteriyi projeden al
+                            if (project?.customerId) {
+                              form.setValue("customerId", project.customerId);
+                            }
+                            // Projenin sözleşmesini otomatik seç
+                            const projectContracts = contracts.filter(c => c.projectId === projectId);
+                            if (projectContracts.length === 1) {
+                              const contract = projectContracts[0];
+                              form.setValue("contractId", contract.id);
+                              // Sözleşme tipine göre müteahhitlik oranı
+                              if (contract.contractType === "Maliyet + Kar") {
+                                form.setValue("contractorFeeRate", contract.profitMargin || "0");
+                              } else {
+                                form.setValue("contractorFeeRate", "0");
+                              }
+                              form.setValue("advanceDeductionRate", contract.advanceDeductionRate || "0");
+                            }
                           } else {
                             form.setValue("customerId", null);
                           }
@@ -882,9 +932,16 @@ export default function Hakedis() {
                             if (value && value !== "none") {
                               const contract = contracts.find(c => c.id === value);
                               if (contract) {
-                                form.setValue("contractorFeeRate", contract.profitMargin || "0");
+                                // Sadece Maliyet + Kar sözleşmelerinde müteahhitlik oranı
+                                if (contract.contractType === "Maliyet + Kar") {
+                                  form.setValue("contractorFeeRate", contract.profitMargin || "0");
+                                } else {
+                                  form.setValue("contractorFeeRate", "0");
+                                }
                                 form.setValue("advanceDeductionRate", contract.advanceDeductionRate || "0");
                               }
+                            } else {
+                              form.setValue("contractorFeeRate", "0");
                             }
                           }} 
                           value={field.value || "none"}
@@ -1082,27 +1139,32 @@ export default function Hakedis() {
                   )}
                 />
 
-                {/* Contractor Fee Rate */}
-                <FormField
-                  control={form.control}
-                  name="contractorFeeRate"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Müteahhitlik Oranı (%)</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          placeholder="0"
-                          {...field}
-                          value={field.value || ""}
-                          data-testid="input-contractor-fee-rate"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                {/* Contractor Fee Rate - Sadece Maliyet + Kar sözleşmelerinde göster */}
+                {contracts.find(c => c.id === form.watch("contractId"))?.contractType === "Maliyet + Kar" && (
+                  <FormField
+                    control={form.control}
+                    name="contractorFeeRate"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Müteahhitlik Oranı (%)</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            placeholder="0"
+                            {...field}
+                            value={field.value || ""}
+                            data-testid="input-contractor-fee-rate"
+                          />
+                        </FormControl>
+                        <p className="text-xs text-muted-foreground">
+                          Maliyet + Kar sözleşmesinden alınmıştır
+                        </p>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
                 {/* Gross Amount (calculated) */}
                 <FormField
