@@ -255,6 +255,8 @@ export default function Contracts() {
     setEditingContract(null);
     form.reset({
       projectId: "",
+      partyType: "Müşteri",
+      relatedPartyId: "",
       title: "",
       contractNumber: "",
       contractType: "",
@@ -279,6 +281,8 @@ export default function Contracts() {
     setEditingContract(contract);
     form.reset({
       projectId: contract.projectId,
+      partyType: contract.partyType || "Müşteri",
+      relatedPartyId: contract.relatedPartyId || "",
       title: contract.title,
       contractNumber: contract.contractNumber || "",
       contractType: contract.contractType || "",
