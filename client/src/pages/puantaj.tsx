@@ -270,9 +270,11 @@ export default function Puantaj() {
 
     try {
       // Create all entries in parallel using Promise.all
+      // Use selected project from filter if specific project selected, otherwise use active project
+      const targetProjectId = selectedProject !== "all" ? selectedProject : activeProjectId;
       const createPromises = pendingEntries.map(entry => 
         apiRequest("POST", "/api/timesheets", {
-          projectId: activeProjectId,
+          projectId: targetProjectId,
           subcontractorId: entry.subcontractorId,
           date: batchDate,
           isGrubu: entry.isGrubu,
