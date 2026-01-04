@@ -225,7 +225,7 @@ export default function Invoices() {
   }, [watchedType, watchedProjectId, projects, form]);
 
   const onSubmit = (data: InsertInvoice) => {
-    // Convert empty strings to null for optional fields
+    // Convert empty strings to null for optional fields and normalize paidAmount
     const cleanedData = {
       ...data,
       projectId: data.projectId || null,
@@ -234,6 +234,7 @@ export default function Invoices() {
       dueDate: data.dueDate || null,
       description: data.description || null,
       notes: data.notes || null,
+      paidAmount: data.paidAmount && data.paidAmount !== "" ? data.paidAmount : "0",
     };
 
     // Recalculate to ensure accuracy
