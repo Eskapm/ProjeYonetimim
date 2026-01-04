@@ -448,10 +448,19 @@ export default function Contracts() {
           }
         }
         
-        // Yeni sözleşme için avans ödemesi kaydı oluştur (% > 0 ise)
-        if (isNewContract && advanceRate > 0 && contractTotal > 0 && advanceAmount > 0) {
+        // Avans ödemesi kaydı yönetimi
+        if (advanceRate > 0 && contractTotal > 0 && advanceAmount > 0) {
           try {
-            await apiRequest("POST", "/api/transactions", {
+            // Mevcut avans kaydını bul
+            const transactionsResponse = await fetch("/api/transactions");
+            const allTransactions = await transactionsResponse.json();
+            const existingAdvance = allTransactions.find((t: any) => 
+              t.projectId === contract.projectId && 
+              t.incomeKind === "Avans Ödemesi" &&
+              t.description?.includes("Sözleşme Avansı")
+            );
+            
+            const advanceData = {
               projectId: contract.projectId,
               type: "Gelir",
               incomeKind: "Avans Ödemesi",
@@ -460,13 +469,21 @@ export default function Contracts() {
               amount: advanceAmount.toFixed(2),
               date: contract.signDate || new Date().toISOString().split('T')[0],
               status: "Beklemede",
-            });
+            };
+            
+            if (existingAdvance) {
+              // Mevcut kaydı güncelle
+              await apiRequest("PATCH", `/api/transactions/${existingAdvance.id}`, advanceData);
+            } else if (isNewContract) {
+              // Yeni sözleşme için yeni kayıt oluştur
+              await apiRequest("POST", "/api/transactions", advanceData);
+            }
             queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
           } catch (e) {
-            console.error("Avans kaydı oluşturulamadı:", e);
+            console.error("Avans kaydı işlenemedi:", e);
             toast({
               title: "Uyarı",
-              description: "Avans kaydı oluşturulamadı",
+              description: "Avans kaydı güncellenemedi",
             });
           }
         }
