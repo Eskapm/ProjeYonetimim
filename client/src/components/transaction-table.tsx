@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Edit, Trash2, Check, X } from "lucide-react";
+import { Edit, Trash2, Check, X, FileText } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 
 interface TransactionWithProject {
@@ -19,12 +19,25 @@ interface TransactionWithProject {
   projectName: string;
   type: string;
   amount: string;
-  isGrubu: string;
-  rayicGrubu: string;
+  isGrubu: string | null;
+  rayicGrubu: string | null;
   description: string | null;
   invoiceNumber: string | null;
+  subcontractorId: string | null;
+  subcontractorName?: string;
   progressPaymentId: string | null;
   createdAt: Date | null;
+  // Gelir için yeni alanlar
+  incomeKind: string | null;
+  customerId: string | null;
+  customerName?: string;
+  linkedProgressPaymentId: string | null;
+  linkedProgressPaymentNumber?: number;
+  paymentMethod: string | null;
+  checkDueDate: string | null;
+  receiptNumber: string | null;
+  // Fatura bağlantısı
+  linkedInvoiceId?: string | null;
 }
 
 interface TransactionTableProps {
@@ -122,6 +135,8 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
               <TableHead className="w-[110px] min-w-[110px] print:w-[80px] print:min-w-[80px]">Tarih</TableHead>
               <TableHead className="print:w-[80px] print:min-w-[80px]">Proje</TableHead>
               <TableHead className="print:w-[60px] print:min-w-[60px]">Tür</TableHead>
+              <TableHead className="print-hidden">Gelir Türü</TableHead>
+              <TableHead className="print-hidden">Ödeme Yöntemi</TableHead>
               <TableHead className="print:w-[70px] print:min-w-[70px]">İş Grubu</TableHead>
               <TableHead className="print:w-[70px] print:min-w-[70px]">Rayiç Grubu</TableHead>
               <TableHead className="print:w-[100px] print:min-w-[100px]">Açıklama</TableHead>
@@ -133,7 +148,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
           <TableBody>
             {transactions.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
                   Henüz işlem kaydı bulunmamaktadır
                 </TableCell>
               </TableRow>
@@ -160,10 +175,24 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                         {transaction.type}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-sm">{transaction.isGrubu}</TableCell>
-                    <TableCell className="text-sm">{transaction.rayicGrubu}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">
-                      {transaction.description || '-'}
+                    <TableCell className="text-sm">
+                      {transaction.type === "Gelir" ? (transaction.incomeKind || "-") : "-"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {transaction.type === "Gelir" ? (transaction.paymentMethod || "-") : "-"}
+                    </TableCell>
+                    <TableCell className="text-sm">{transaction.isGrubu || "-"}</TableCell>
+                    <TableCell className="text-sm">{transaction.rayicGrubu || "-"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground max-w-[200px]">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate">{transaction.description || '-'}</span>
+                        {transaction.linkedInvoiceId && (
+                          <Badge variant="outline" className="shrink-0 gap-1 text-xs py-0 px-1">
+                            <FileText className="h-3 w-3" />
+                            Fatura
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="text-center" data-testid={`text-progress-payment-status-${transaction.id}`}>
                       {transaction.progressPaymentId ? (
@@ -172,7 +201,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                         <X className="h-5 w-5 text-muted-foreground mx-auto" />
                       )}
                     </TableCell>
-                    <TableCell className="text-right font-mono font-semibold">
+                    <TableCell className="text-right font-mono font-semibold whitespace-nowrap">
                       {formatCurrency(transaction.amount)}
                     </TableCell>
                     <TableCell className="text-right">
@@ -226,7 +255,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                           <TableCell colSpan={7} className="font-bold text-right pr-4">
                             Bir Önceki Sayfadan Nakledilen Tutar:
                           </TableCell>
-                          <TableCell className="text-right font-mono font-bold">
+                          <TableCell className="text-right font-mono font-bold whitespace-nowrap">
                             {formatCurrency(cumulativeTotal)}
                           </TableCell>
                           <TableCell></TableCell>
@@ -255,14 +284,14 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                             </Badge>
                           </TableCell>
                           <TableCell className="text-sm">{transaction.isGrubu}</TableCell>
-                          <TableCell className="text-sm">{transaction.rayicGrubu}</TableCell>
+                          <TableCell className="text-sm">{transaction.rayicGrubu || "-"}</TableCell>
                           <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">
                             {transaction.description || '-'}
                           </TableCell>
                           <TableCell className="text-center">
                             {transaction.progressPaymentId ? "✓" : ""}
                           </TableCell>
-                          <TableCell className="text-right font-mono font-semibold">
+                          <TableCell className="text-right font-mono font-semibold whitespace-nowrap">
                             {formatCurrency(transaction.amount)}
                           </TableCell>
                           <TableCell></TableCell>
@@ -275,7 +304,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                         <TableCell colSpan={7} className="text-right font-bold pr-4">
                           Toplam Tutar:
                         </TableCell>
-                        <TableCell className="text-right font-mono font-bold">
+                        <TableCell className="text-right font-mono font-bold whitespace-nowrap">
                           {formatCurrency(pageTotals.income - pageTotals.expense)}
                         </TableCell>
                         <TableCell></TableCell>
@@ -293,19 +322,19 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
         <div className="flex justify-end gap-8 p-4 bg-muted/50 rounded-md">
           <div className="text-right">
             <div className="text-sm text-muted-foreground">Toplam Gelir</div>
-            <div className="text-lg font-bold font-mono text-green-600 dark:text-green-400">
+            <div className="text-lg font-bold font-mono text-green-600 dark:text-green-400 whitespace-nowrap">
               {formatCurrency(totalIncome)}
             </div>
           </div>
           <div className="text-right">
             <div className="text-sm text-muted-foreground">Toplam Gider</div>
-            <div className="text-lg font-bold font-mono text-red-600 dark:text-red-400">
+            <div className="text-lg font-bold font-mono text-red-600 dark:text-red-400 whitespace-nowrap">
               {formatCurrency(totalExpense)}
             </div>
           </div>
           <div className="text-right">
             <div className="text-sm text-muted-foreground">Net</div>
-            <div className={`text-lg font-bold font-mono ${totalIncome - totalExpense >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+            <div className={`text-lg font-bold font-mono whitespace-nowrap ${totalIncome - totalExpense >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
               {formatCurrency(totalIncome - totalExpense)}
             </div>
           </div>

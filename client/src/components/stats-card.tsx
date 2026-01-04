@@ -10,11 +10,12 @@ interface StatsCardProps {
     value: number;
     isPositive: boolean;
   };
+  onClick?: () => void;
 }
 
-export function StatsCard({ title, value, icon: Icon, description, trend }: StatsCardProps) {
-  return (
-    <Card data-testid={`card-stats-${title.toLowerCase().replace(/\s+/g, '-')}`}>
+export function StatsCard({ title, value, icon: Icon, description, trend, onClick }: StatsCardProps) {
+  const cardContent = (
+    <>
       <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
         <CardTitle className="text-sm font-medium">{title}</CardTitle>
         <Icon className="h-4 w-4 text-muted-foreground" />
@@ -30,6 +31,24 @@ export function StatsCard({ title, value, icon: Icon, description, trend }: Stat
           </p>
         )}
       </CardContent>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <Card 
+        className="hover-elevate cursor-pointer transition-all" 
+        onClick={onClick}
+        data-testid={`card-stats-${title.toLowerCase().replace(/\s+/g, '-')}`}
+      >
+        {cardContent}
+      </Card>
+    );
+  }
+
+  return (
+    <Card data-testid={`card-stats-${title.toLowerCase().replace(/\s+/g, '-')}`}>
+      {cardContent}
     </Card>
   );
 }

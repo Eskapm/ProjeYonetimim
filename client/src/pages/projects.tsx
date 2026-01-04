@@ -158,6 +158,11 @@ export default function Projects() {
       notes: data.notes || null,
       // Explicitly convert empty string, "none", or undefined to null
       customerId: (data.customerId === "" || data.customerId === "none" || !data.customerId) ? null : data.customerId,
+      contractType: (data.contractType === "" || data.contractType === "none" || !data.contractType) ? null : data.contractType,
+      contractAmount: data.contractAmount || null,
+      profitMargin: data.profitMargin || null,
+      advancePayment: data.advancePayment || null,
+      advanceDeductionRate: data.advanceDeductionRate || null,
     };
 
     if (editingProject) {
@@ -179,6 +184,11 @@ export default function Projects() {
       description: "",
       notes: "",
       customerId: "none",
+      contractType: "",
+      contractAmount: "",
+      profitMargin: "",
+      advancePayment: "",
+      advanceDeductionRate: "",
     });
     setIsDialogOpen(true);
   };
@@ -195,6 +205,11 @@ export default function Projects() {
       description: project.description ?? "",
       notes: project.notes ?? "",
       customerId: project.customerId ?? "none",
+      contractType: project.contractType ?? "",
+      contractAmount: project.contractAmount ?? "",
+      profitMargin: project.profitMargin ?? "",
+      advancePayment: project.advancePayment ?? "",
+      advanceDeductionRate: project.advanceDeductionRate ?? "",
     });
     setIsDialogOpen(true);
   }, [form]);
@@ -226,16 +241,23 @@ export default function Projects() {
     };
   };
 
-  // Handle query parameter for editing
+  // Handle query parameter for editing or adding new project
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const editId = params.get('edit');
+    const action = params.get('action');
     
     if (editId && projects.length > 0 && !isDialogOpen) {
       const project = projects.find(p => p.id === editId);
       if (project) {
         handleEditProject(project);
       }
+    } else if (action === 'new' && !isDialogOpen) {
+      handleAddProject();
+      // Clear the action parameter after opening dialog
+      const url = new URL(window.location.href);
+      url.searchParams.delete('action');
+      window.history.replaceState({}, '', url.pathname + url.search);
     }
   }, [location, projects, isDialogOpen, handleEditProject]);
 
@@ -426,7 +448,7 @@ export default function Projects() {
                     <FormItem>
                       <FormLabel>Alan (m²)</FormLabel>
                       <FormControl>
-                        <Input {...field} value={field.value ?? ""} type="number" step="0.01" placeholder="2500" data-testid="input-project-area" />
+                        <Input {...field} value={field.value ?? ""} type="number" step="0.01" placeholder="0,00" data-testid="input-project-area" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -538,26 +560,28 @@ export default function Projects() {
                   )}
                 />
 
-                <FormField
-                  control={form.control}
-                  name="contractAmount"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Sözleşme Tutarı (TL)</FormLabel>
-                      <FormControl>
-                        <Input 
-                          {...field} 
-                          value={field.value ?? ""} 
-                          type="number" 
-                          step="0.01" 
-                          placeholder="0.00" 
-                          data-testid="input-contract-amount" 
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                {form.watch("contractType") === "Anahtar Teslim" && (
+                  <FormField
+                    control={form.control}
+                    name="contractAmount"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Sözleşme Tutarı (TL)</FormLabel>
+                        <FormControl>
+                          <Input 
+                            {...field} 
+                            value={field.value ?? ""} 
+                            type="number" 
+                            step="0.01" 
+                            placeholder="0,00 TL" 
+                            data-testid="input-contract-amount" 
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
                 <FormField
                   control={form.control}
@@ -571,7 +595,7 @@ export default function Projects() {
                           value={field.value ?? ""} 
                           type="number" 
                           step="0.01" 
-                          placeholder="0.00" 
+                          placeholder="0,00 TL" 
                           data-testid="input-advance-payment" 
                         />
                       </FormControl>
@@ -580,7 +604,28 @@ export default function Projects() {
                   )}
                 />
 
-                {form.watch("contractType") === "Maliyet + Kar Marjı" && (
+                <FormField
+                  control={form.control}
+                  name="advanceDeductionRate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Avans Kesinti Oranı (%)</FormLabel>
+                      <FormControl>
+                        <Input 
+                          {...field} 
+                          value={field.value ?? ""} 
+                          type="number" 
+                          step="0.01" 
+                          placeholder="0" 
+                          data-testid="input-advance-deduction-rate" 
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                {form.watch("contractType") === "Maliyet + Kar" && (
                   <FormField
                     control={form.control}
                     name="profitMargin"
@@ -593,7 +638,7 @@ export default function Projects() {
                             value={field.value ?? ""} 
                             type="number" 
                             step="0.01" 
-                            placeholder="15" 
+                            placeholder="0" 
                             data-testid="input-profit-margin" 
                           />
                         </FormControl>

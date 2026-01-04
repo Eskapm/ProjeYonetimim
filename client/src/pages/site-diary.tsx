@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation, useSearch } from "wouter";
 import { SiteDiaryCard } from "@/components/site-diary-card";
 import { PrintButton } from "@/components/print-button";
 import { PrintHeader } from "@/components/print-header";
+import { PhotoEditor } from "@/components/photo-editor";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +39,7 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Plus, Search, Calendar as CalendarIcon, Loader2 } from "lucide-react";
+import { Plus, Search, Calendar as CalendarIcon, Loader2, Image, X, Camera, FolderOpen } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertSiteDiarySchema, type InsertSiteDiary, type SiteDiary, type Project } from "@shared/schema";
@@ -45,9 +47,10 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { format } from "date-fns";
+import { format, startOfDay, endOfDay } from "date-fns";
 import { tr } from "date-fns/locale";
 import { cn } from "@/lib/utils";
+import { Label } from "@/components/ui/label";
 
 const weatherOptions = ["Güneşli", "Bulutlu", "Yağmurlu", "Karlı"] as const;
 
@@ -59,11 +62,109 @@ export default function SiteDiary() {
   const [deleteEntryId, setDeleteEntryId] = useState<string | null>(null);
   const { toast } = useToast();
   const { activeProjectId, activeProject } = useProjectContext();
+  const [, setLocation] = useLocation();
+  const searchString = useSearch();
+  
+  // State for puantaj worker count
+  const [puantajWorkerCount, setPuantajWorkerCount] = useState<number | null>(null);
+  const [isLoadingWorkerCount, setIsLoadingWorkerCount] = useState(false);
+  const [urlParamsProcessed, setUrlParamsProcessed] = useState(false);
+  
+  // Date range filter states
+  const [startDate, setStartDate] = useState<Date | undefined>(undefined);
+  const [endDate, setEndDate] = useState<Date | undefined>(undefined);
+  
+  // Photo upload states
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [photoToEdit, setPhotoToEdit] = useState<string | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+
+  // Form setup - must be before useEffects that use it
+  const form = useForm<InsertSiteDiary>({
+    resolver: zodResolver(insertSiteDiarySchema),
+    defaultValues: {
+      projectId: "",
+      date: new Date().toISOString().split("T")[0],
+      weather: "",
+      workDone: "",
+      materialsUsed: "",
+      totalWorkers: undefined,
+      issues: "",
+      notes: "",
+      photos: [],
+    },
+  });
 
   // Sync filter with active project
   useEffect(() => {
     setSelectedProject(activeProjectId || "all");
   }, [activeProjectId]);
+  
+  // Parse URL parameters and handle redirect from puantaj
+  useEffect(() => {
+    if (urlParamsProcessed) return;
+    
+    const params = new URLSearchParams(searchString);
+    const dateParam = params.get("date");
+    const fromPuantaj = params.get("fromPuantaj");
+    
+    if (dateParam && fromPuantaj === "true" && activeProjectId) {
+      setUrlParamsProcessed(true);
+      // Clear URL params
+      setLocation("/santiye-defteri", { replace: true });
+      
+      // Reset photos
+      setPhotos([]);
+      
+      // Open dialog with date pre-filled
+      form.reset({
+        projectId: activeProjectId,
+        date: dateParam,
+        weather: "",
+        workDone: "",
+        materialsUsed: "",
+        totalWorkers: undefined,
+        issues: "",
+        notes: "",
+        photos: [],
+      });
+      setIsDialogOpen(true);
+      
+      // Fetch worker count from puantaj
+      fetchWorkerCount(activeProjectId, dateParam);
+      
+      toast({
+        title: "Puantaj Kaydedildi",
+        description: "Şimdi şantiye defteri kaydını tamamlayabilirsiniz. İşçi sayısı puantajdan otomatik alınacak.",
+      });
+    }
+  }, [searchString, activeProjectId, urlParamsProcessed]);
+
+  // Function to fetch worker count from puantaj
+  const fetchWorkerCount = useCallback(async (projectId: string, date: string) => {
+    setIsLoadingWorkerCount(true);
+    try {
+      const response = await fetch(`/api/timesheets/worker-count?projectId=${projectId}&date=${date}`);
+      if (response.ok) {
+        const data = await response.json();
+        if (data.workerCount > 0) {
+          setPuantajWorkerCount(data.workerCount);
+          form.setValue("totalWorkers", data.workerCount);
+        } else {
+          // No puantaj record - set to 0 and show warning
+          setPuantajWorkerCount(0);
+          form.setValue("totalWorkers", 0);
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching worker count:", error);
+      setPuantajWorkerCount(0);
+      form.setValue("totalWorkers", 0);
+    } finally {
+      setIsLoadingWorkerCount(false);
+    }
+  }, []);
 
   // Fetch site diary entries
   const { data: diaryEntries = [], isLoading: isLoadingDiary, error: diaryError } = useQuery<SiteDiary[]>({
@@ -146,23 +247,8 @@ export default function SiteDiary() {
     },
   });
 
-  // Form setup
-  const form = useForm<InsertSiteDiary>({
-    resolver: zodResolver(insertSiteDiarySchema),
-    defaultValues: {
-      projectId: "",
-      date: new Date().toISOString().split("T")[0],
-      weather: "",
-      workDone: "",
-      materialsUsed: "",
-      totalWorkers: undefined,
-      issues: "",
-      notes: "",
-    },
-  });
-
   const onSubmit = (data: InsertSiteDiary) => {
-    // Convert empty strings to null for optional fields
+    // Convert empty strings to null for optional fields, keep photos as array
     const cleanedData = {
       ...data,
       weather: data.weather || null,
@@ -170,6 +256,7 @@ export default function SiteDiary() {
       totalWorkers: data.totalWorkers || null,
       issues: data.issues || null,
       notes: data.notes || null,
+      photos: photos, // Always send as array (empty or with items)
     };
 
     if (editingEntry) {
@@ -181,21 +268,32 @@ export default function SiteDiary() {
 
   const handleAddEntry = () => {
     setEditingEntry(null);
+    setPuantajWorkerCount(null);
+    setPhotos([]);
+    const today = new Date().toISOString().split("T")[0];
     form.reset({
       projectId: activeProjectId || "",
-      date: new Date().toISOString().split("T")[0],
+      date: today,
       weather: "",
       workDone: "",
       materialsUsed: "",
       totalWorkers: undefined,
       issues: "",
       notes: "",
+      photos: [],
     });
     setIsDialogOpen(true);
+    
+    // Fetch worker count for today if project is selected
+    if (activeProjectId) {
+      fetchWorkerCount(activeProjectId, today);
+    }
   };
 
   const handleEditEntry = (entry: SiteDiary) => {
     setEditingEntry(entry);
+    setPuantajWorkerCount(null); // Don't show puantaj hint when editing
+    setPhotos(entry.photos || []);
     form.reset({
       projectId: entry.projectId,
       date: entry.date,
@@ -205,6 +303,7 @@ export default function SiteDiary() {
       totalWorkers: entry.totalWorkers || undefined,
       issues: entry.issues || "",
       notes: entry.notes || "",
+      photos: entry.photos || [],
     });
     setIsDialogOpen(true);
   };
@@ -234,7 +333,26 @@ export default function SiteDiary() {
       entry.workDone.toLowerCase().includes(searchTerm.toLowerCase()) ||
       entry.projectName?.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesProject = selectedProject === "all" || entry.projectId === selectedProject;
-    return matchesSearch && matchesProject;
+    
+    // Date range filtering - use local date parsing to avoid timezone issues
+    let matchesDateRange = true;
+    if (startDate || endDate) {
+      // Parse entry.date as local date to avoid UTC offset issues
+      const entryDate = new Date(`${entry.date}T00:00:00`);
+      if (startDate && endDate) {
+        const normalizedStart = startOfDay(startDate);
+        const normalizedEnd = endOfDay(endDate);
+        matchesDateRange = entryDate >= normalizedStart && entryDate <= normalizedEnd;
+      } else if (startDate) {
+        const normalizedStart = startOfDay(startDate);
+        matchesDateRange = entryDate >= normalizedStart;
+      } else if (endDate) {
+        const normalizedEnd = endOfDay(endDate);
+        matchesDateRange = entryDate <= normalizedEnd;
+      }
+    }
+    
+    return matchesSearch && matchesProject && matchesDateRange;
   });
 
   const isPending = createEntryMutation.isPending || updateEntryMutation.isPending;
@@ -257,30 +375,97 @@ export default function SiteDiary() {
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-4 no-print">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Yapılan işlerde ara..."
-            className="pl-10"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            data-testid="input-search-diary"
-          />
+      <div className="flex flex-col gap-4 no-print">
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Yapılan işlerde ara..."
+              className="pl-10"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              data-testid="input-search-diary"
+            />
+          </div>
+          <Select value={selectedProject} onValueChange={setSelectedProject}>
+            <SelectTrigger className="w-full sm:w-[250px]" data-testid="select-project-filter">
+              <SelectValue placeholder="Proje seç" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tüm Projeler</SelectItem>
+              {projects.map((project) => (
+                <SelectItem key={project.id} value={project.id}>
+                  {project.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <Select value={selectedProject} onValueChange={setSelectedProject}>
-          <SelectTrigger className="w-full sm:w-[250px]" data-testid="select-project-filter">
-            <SelectValue placeholder="Proje seç" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Tüm Projeler</SelectItem>
-            {projects.map((project) => (
-              <SelectItem key={project.id} value={project.id}>
-                {project.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className={cn(
+                  "w-full sm:w-[250px] justify-start text-left font-normal",
+                  !startDate && "text-muted-foreground"
+                )}
+                data-testid="button-start-date-filter"
+              >
+                <CalendarIcon className="mr-2 h-4 w-4" />
+                {startDate ? format(startDate, "PPP", { locale: tr }) : "Başlangıç tarihi"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+              <Calendar
+                mode="single"
+                selected={startDate}
+                onSelect={setStartDate}
+                locale={tr}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className={cn(
+                  "w-full sm:w-[250px] justify-start text-left font-normal",
+                  !endDate && "text-muted-foreground"
+                )}
+                data-testid="button-end-date-filter"
+              >
+                <CalendarIcon className="mr-2 h-4 w-4" />
+                {endDate ? format(endDate, "PPP", { locale: tr }) : "Bitiş tarihi"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+              <Calendar
+                mode="single"
+                selected={endDate}
+                onSelect={setEndDate}
+                locale={tr}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+
+          {(startDate || endDate) && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setStartDate(undefined);
+                setEndDate(undefined);
+              }}
+              data-testid="button-clear-date-filters"
+            >
+              Tarihleri Temizle
+            </Button>
+          )}
+        </div>
       </div>
 
       {isLoadingDiary ? (
@@ -324,6 +509,7 @@ export default function SiteDiary() {
                 totalWorkers: entry.totalWorkers ?? undefined,
                 issues: entry.issues ?? undefined,
                 notes: entry.notes ?? undefined,
+                photos: entry.photos ?? [],
               }}
               onEdit={() => handleEditEntry(entry)}
               onDelete={() => handleDeleteEntry(entry.id)}
@@ -410,7 +596,13 @@ export default function SiteDiary() {
                             selected={field.value ? new Date(field.value) : undefined}
                             onSelect={(date) => {
                               if (date) {
-                                field.onChange(format(date, "yyyy-MM-dd"));
+                                const dateStr = format(date, "yyyy-MM-dd");
+                                field.onChange(dateStr);
+                                // Fetch worker count for the new date
+                                const projectId = form.getValues("projectId");
+                                if (projectId && !editingEntry) {
+                                  fetchWorkerCount(projectId, dateStr);
+                                }
                               }
                             }}
                             locale={tr}
@@ -455,7 +647,12 @@ export default function SiteDiary() {
                   name="totalWorkers"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Toplam İşçi Sayısı</FormLabel>
+                      <FormLabel className="flex items-center gap-2">
+                        Toplam İşçi Sayısı
+                        {isLoadingWorkerCount && (
+                          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+                        )}
+                      </FormLabel>
                       <FormControl>
                         <Input
                           type="number"
@@ -465,10 +662,24 @@ export default function SiteDiary() {
                           onChange={(e) => {
                             const value = e.target.value;
                             field.onChange(value === "" ? undefined : parseInt(value));
+                            // Clear puantaj indicator if user manually changes
+                            if (value !== String(puantajWorkerCount)) {
+                              setPuantajWorkerCount(null);
+                            }
                           }}
                           data-testid="input-total-workers"
                         />
                       </FormControl>
+                      {puantajWorkerCount !== null && puantajWorkerCount > 0 && !editingEntry && (
+                        <p className="text-xs text-green-600 dark:text-green-400">
+                          Puantajdan otomatik alındı ({puantajWorkerCount} işçi)
+                        </p>
+                      )}
+                      {(puantajWorkerCount === null || puantajWorkerCount === 0) && !editingEntry && !isLoadingWorkerCount && (
+                        <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+                          Bu tarihte puantaj kaydı oluşturulmamış!
+                        </p>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -494,6 +705,134 @@ export default function SiteDiary() {
                   </FormItem>
                 )}
               />
+
+              {/* Photos Section */}
+              <div className="space-y-2">
+                <Label>Fotoğraflar</Label>
+                <div className="flex flex-wrap gap-2">
+                  {photos.map((photo, index) => (
+                    <div key={index} className="relative group">
+                      <img
+                        src={photo}
+                        alt={`Fotoğraf ${index + 1}`}
+                        className="w-20 h-20 object-cover rounded-md border"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newPhotos = photos.filter((_, i) => i !== index);
+                          setPhotos(newPhotos);
+                        }}
+                        className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                        data-testid={`button-remove-photo-${index}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {/* Camera button - opens camera on mobile */}
+                  <label
+                    className={cn(
+                      "w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed rounded-md cursor-pointer",
+                      "hover:border-primary hover:bg-muted/50 transition-colors",
+                      isUploadingPhoto && "opacity-50 cursor-not-allowed"
+                    )}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      disabled={isUploadingPhoto}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        
+                        setIsUploadingPhoto(true);
+                        try {
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            const base64 = reader.result as string;
+                            setPhotoToEdit(base64);
+                            setIsEditorOpen(true);
+                            setIsUploadingPhoto(false);
+                          };
+                          reader.readAsDataURL(file);
+                        } catch (error) {
+                          toast({
+                            title: "Hata",
+                            description: "Fotoğraf yüklenirken bir hata oluştu",
+                            variant: "destructive",
+                          });
+                          setIsUploadingPhoto(false);
+                        }
+                        e.target.value = "";
+                      }}
+                      data-testid="input-photo-camera"
+                    />
+                    {isUploadingPhoto ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    ) : (
+                      <>
+                        <Camera className="h-5 w-5 text-muted-foreground" />
+                        <span className="text-xs text-muted-foreground mt-1">Çek</span>
+                      </>
+                    )}
+                  </label>
+                  
+                  {/* File picker button - opens file selector */}
+                  <label
+                    className={cn(
+                      "w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed rounded-md cursor-pointer",
+                      "hover:border-primary hover:bg-muted/50 transition-colors",
+                      isUploadingPhoto && "opacity-50 cursor-not-allowed"
+                    )}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={isUploadingPhoto}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        
+                        setIsUploadingPhoto(true);
+                        try {
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            const base64 = reader.result as string;
+                            setPhotoToEdit(base64);
+                            setIsEditorOpen(true);
+                            setIsUploadingPhoto(false);
+                          };
+                          reader.readAsDataURL(file);
+                        } catch (error) {
+                          toast({
+                            title: "Hata",
+                            description: "Fotoğraf yüklenirken bir hata oluştu",
+                            variant: "destructive",
+                          });
+                          setIsUploadingPhoto(false);
+                        }
+                        e.target.value = "";
+                      }}
+                      data-testid="input-photo-file"
+                    />
+                    {isUploadingPhoto ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    ) : (
+                      <>
+                        <FolderOpen className="h-5 w-5 text-muted-foreground" />
+                        <span className="text-xs text-muted-foreground mt-1">Ekle</span>
+                      </>
+                    )}
+                  </label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Yapılan işlere ait fotoğrafları ekleyebilirsiniz
+                </p>
+              </div>
 
               {/* Materials Used */}
               <FormField
@@ -599,6 +938,27 @@ export default function SiteDiary() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Photo Editor Dialog */}
+      {photoToEdit && (
+        <PhotoEditor
+          imageData={photoToEdit}
+          isOpen={isEditorOpen}
+          onClose={() => {
+            setIsEditorOpen(false);
+            setPhotoToEdit(null);
+          }}
+          onSave={(editedImage) => {
+            setPhotos([...photos, editedImage]);
+            setIsEditorOpen(false);
+            setPhotoToEdit(null);
+            toast({
+              title: "Fotoğraf eklendi",
+              description: "Düzenlenen fotoğraf başarıyla eklendi",
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

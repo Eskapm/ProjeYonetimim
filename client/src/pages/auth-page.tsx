@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
+import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Building2, Lock, User, Mail, Eye, EyeOff, MapPin, Globe, Building } from "lucide-react";
+import { Building2, Lock, User, Mail, Eye, EyeOff, MapPin, Building, Globe } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -15,11 +16,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 import logoUrl from "@assets/ESKA LOGO TASARIMI_1761497797352.png";
 
 export default function AuthPage() {
-  const { user, loginMutation, registerMutation } = useAuth();
+  const { user, loginMutation } = useAuth();
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
   
   // Login state
   const [loginUsername, setLoginUsername] = useState("");
@@ -28,27 +32,66 @@ export default function AuthPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [loginError, setLoginError] = useState("");
   
-  // Register state
-  const [showRegister, setShowRegister] = useState(false);
-  const [registerFullName, setRegisterFullName] = useState("");
-  const [registerEmail, setRegisterEmail] = useState("");
-  const [registerPassword, setRegisterPassword] = useState("");
-  const [registerPasswordConfirm, setRegisterPasswordConfirm] = useState("");
-  const [registerCompanyName, setRegisterCompanyName] = useState("");
-  const [registerCountry, setRegisterCountry] = useState("");
-  const [registerCity, setRegisterCity] = useState("");
-  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
-  const [showRegisterPasswordConfirm, setShowRegisterPasswordConfirm] = useState(false);
-  const [registerError, setRegisterError] = useState("");
-
   // Load remembered username on mount
   useEffect(() => {
     const savedUsername = localStorage.getItem("rememberedUsername");
-    if (savedUsername) {
+    const wasRemembered = localStorage.getItem("rememberMe") === "true";
+    if (savedUsername && wasRemembered) {
       setLoginUsername(savedUsername);
       setRememberMe(true);
     }
   }, []);
+  
+  // Register state
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [registerFullName, setRegisterFullName] = useState("");
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
+  const [registerCompanyName, setRegisterCompanyName] = useState("");
+  const [registerCountry, setRegisterCountry] = useState("");
+  const [registerCity, setRegisterCity] = useState("");
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+  const [showRegisterConfirmPassword, setShowRegisterConfirmPassword] = useState(false);
+
+  const registerMutation = useMutation({
+    mutationFn: async (data: {
+      fullName: string;
+      email: string;
+      password: string;
+      confirmPassword: string;
+      companyName?: string;
+      country: string;
+      city: string;
+    }) => {
+      return await apiRequest("POST", "/api/register", data);
+    },
+    onSuccess: () => {
+      toast({
+        title: "Başarılı",
+        description: "Hesabınız oluşturuldu. Şimdi giriş yapabilirsiniz.",
+      });
+      setIsRegistering(false);
+      resetRegisterForm();
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Hata",
+        description: error.message || "Kayıt sırasında bir hata oluştu",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const resetRegisterForm = () => {
+    setRegisterFullName("");
+    setRegisterEmail("");
+    setRegisterPassword("");
+    setRegisterConfirmPassword("");
+    setRegisterCompanyName("");
+    setRegisterCountry("");
+    setRegisterCity("");
+  };
 
   useEffect(() => {
     if (user) {
@@ -56,20 +99,17 @@ export default function AuthPage() {
     }
   }, [user, setLocation]);
 
-  // Clear login error when inputs change
-  useEffect(() => {
-    setLoginError("");
-  }, [loginUsername, loginPassword]);
-
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
     
-    // Save or remove username based on remember me
+    // Save or remove remembered username
     if (rememberMe) {
       localStorage.setItem("rememberedUsername", loginUsername);
+      localStorage.setItem("rememberMe", "true");
     } else {
       localStorage.removeItem("rememberedUsername");
+      localStorage.removeItem("rememberMe");
     }
     
     loginMutation.mutate(
@@ -77,52 +117,32 @@ export default function AuthPage() {
       {
         onError: () => {
           setLoginError("Kullanıcı adı veya şifre hatalı");
-        }
+        },
       }
     );
   };
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
-    setRegisterError("");
-
-    if (registerPassword !== registerPasswordConfirm) {
-      setRegisterError("Şifreler eşleşmiyor");
+    
+    if (registerPassword !== registerConfirmPassword) {
+      toast({
+        title: "Hata",
+        description: "Şifreler eşleşmiyor",
+        variant: "destructive",
+      });
       return;
     }
 
-    if (registerPassword.length < 6) {
-      setRegisterError("Şifre en az 6 karakter olmalıdır");
-      return;
-    }
-
-    registerMutation.mutate(
-      {
-        username: registerEmail,
-        password: registerPassword,
-        fullName: registerFullName,
-        email: registerEmail,
-        companyName: registerCompanyName || undefined,
-        country: registerCountry,
-        city: registerCity,
-      },
-      {
-        onSuccess: () => {
-          setShowRegister(false);
-          setLoginUsername(registerEmail);
-          setRegisterFullName("");
-          setRegisterEmail("");
-          setRegisterPassword("");
-          setRegisterPasswordConfirm("");
-          setRegisterCompanyName("");
-          setRegisterCountry("");
-          setRegisterCity("");
-        },
-        onError: (error: Error) => {
-          setRegisterError(error.message || "Kayıt oluşturulamadı");
-        }
-      }
-    );
+    registerMutation.mutate({
+      fullName: registerFullName,
+      email: registerEmail,
+      password: registerPassword,
+      confirmPassword: registerConfirmPassword,
+      companyName: registerCompanyName || undefined,
+      country: registerCountry,
+      city: registerCity,
+    });
   };
 
   if (user) {
@@ -139,18 +159,10 @@ export default function AuthPage() {
             <p className="text-lg font-medium text-foreground mt-4">İnşaat Proje Yönetim Sistemi</p>
           </div>
 
-          {!showRegister ? (
+          {!isRegistering ? (
             <Card>
-              <CardHeader className="pb-4">
-                <CardTitle>Giriş Yap</CardTitle>
-              </CardHeader>
-              <CardContent>
+              <CardContent className="pt-6">
                 <form onSubmit={handleLogin} className="space-y-4">
-                  {loginError && (
-                    <div className="text-sm text-red-500 bg-red-50 dark:bg-red-950/20 p-3 rounded-md" data-testid="text-login-error">
-                      {loginError}
-                    </div>
-                  )}
                   <div className="space-y-2">
                     <Label htmlFor="login-username">Kullanıcı Adı</Label>
                     <div className="relative">
@@ -175,7 +187,7 @@ export default function AuthPage() {
                         id="login-password"
                         type={showLoginPassword ? "text" : "password"}
                         placeholder="Şifrenizi girin"
-                        className="pl-10 pr-10"
+                        className="pl-10 pr-12"
                         value={loginPassword}
                         onChange={(e) => setLoginPassword(e.target.value)}
                         required
@@ -183,14 +195,19 @@ export default function AuthPage() {
                       />
                       <button
                         type="button"
+                        className="absolute right-3 top-1/2 -translate-y-1/2"
                         onClick={() => setShowLoginPassword(!showLoginPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                        data-testid="button-toggle-password-visibility"
+                        data-testid="button-toggle-login-password"
                       >
-                        {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showLoginPassword ? (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        )}
                       </button>
                     </div>
                   </div>
+                  
                   <div className="flex items-center space-x-2">
                     <Checkbox
                       id="remember-me"
@@ -198,10 +215,20 @@ export default function AuthPage() {
                       onCheckedChange={(checked) => setRememberMe(checked === true)}
                       data-testid="checkbox-remember-me"
                     />
-                    <Label htmlFor="remember-me" className="text-sm font-normal cursor-pointer">
-                      Beni hatırla
+                    <Label 
+                      htmlFor="remember-me" 
+                      className="text-sm font-normal cursor-pointer"
+                    >
+                      Beni Hatırla
                     </Label>
                   </div>
+                  
+                  {loginError && (
+                    <p className="text-sm text-destructive" data-testid="text-login-error">
+                      {loginError}
+                    </p>
+                  )}
+                  
                   <Button
                     type="submit"
                     className="w-full"
@@ -212,7 +239,16 @@ export default function AuthPage() {
                   </Button>
                 </form>
                 
-                <div className="mt-4 text-center space-y-2">
+                <div className="mt-4 flex flex-col items-center gap-2">
+                  <Button 
+                    variant="outline" 
+                    className="w-full"
+                    onClick={() => setIsRegistering(true)}
+                    data-testid="button-show-register"
+                  >
+                    Kayıt Ol
+                  </Button>
+                  
                   <Dialog>
                     <DialogTrigger asChild>
                       <Button 
@@ -220,7 +256,7 @@ export default function AuthPage() {
                         className="text-sm text-muted-foreground hover:text-primary h-auto p-0 font-normal underline-offset-4 hover:underline"
                         data-testid="button-forgot-password"
                       >
-                        Şifremi Unuttum
+                        Şifremi Unuttum?
                       </Button>
                     </DialogTrigger>
                     <DialogContent>
@@ -245,34 +281,23 @@ export default function AuthPage() {
                       </DialogHeader>
                     </DialogContent>
                   </Dialog>
-                  
-                  <div className="pt-2">
-                    <Button 
-                      variant="outline" 
-                      className="w-full"
-                      onClick={() => setShowRegister(true)}
-                      data-testid="button-show-register"
-                    >
-                      Kayıt Ol
-                    </Button>
-                  </div>
                 </div>
               </CardContent>
             </Card>
           ) : (
             <Card>
-              <CardHeader className="pb-4">
+              <CardHeader>
                 <CardTitle>Kayıt Ol</CardTitle>
+                <CardDescription>
+                  Yeni hesap oluşturmak için bilgilerinizi girin
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleRegister} className="space-y-4">
-                  {registerError && (
-                    <div className="text-sm text-red-500 bg-red-50 dark:bg-red-950/20 p-3 rounded-md" data-testid="text-register-error">
-                      {registerError}
-                    </div>
-                  )}
                   <div className="space-y-2">
-                    <Label htmlFor="register-fullname">Ad Soyad <span className="text-red-500">*</span></Label>
+                    <Label htmlFor="register-fullname">
+                      Ad Soyad <span className="text-destructive">*</span>
+                    </Label>
                     <div className="relative">
                       <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
@@ -287,8 +312,11 @@ export default function AuthPage() {
                       />
                     </div>
                   </div>
+                  
                   <div className="space-y-2">
-                    <Label htmlFor="register-email">E-Posta <span className="text-red-500">*</span></Label>
+                    <Label htmlFor="register-email">
+                      E-Posta <span className="text-destructive">*</span>
+                    </Label>
                     <div className="relative">
                       <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
@@ -303,54 +331,71 @@ export default function AuthPage() {
                       />
                     </div>
                   </div>
+                  
                   <div className="space-y-2">
-                    <Label htmlFor="register-password">Şifre <span className="text-red-500">*</span></Label>
+                    <Label htmlFor="register-password">
+                      Şifre <span className="text-destructive">*</span>
+                    </Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
                         id="register-password"
                         type={showRegisterPassword ? "text" : "password"}
                         placeholder="Şifrenizi girin"
-                        className="pl-10 pr-10"
+                        className="pl-10 pr-12"
                         value={registerPassword}
                         onChange={(e) => setRegisterPassword(e.target.value)}
                         required
+                        minLength={6}
                         data-testid="input-register-password"
                       />
                       <button
                         type="button"
+                        className="absolute right-3 top-1/2 -translate-y-1/2"
                         onClick={() => setShowRegisterPassword(!showRegisterPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                         data-testid="button-toggle-register-password"
                       >
-                        {showRegisterPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showRegisterPassword ? (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        )}
                       </button>
                     </div>
                   </div>
+                  
                   <div className="space-y-2">
-                    <Label htmlFor="register-password-confirm">Şifre (Tekrar) <span className="text-red-500">*</span></Label>
+                    <Label htmlFor="register-confirm-password">
+                      Şifre (Tekrar) <span className="text-destructive">*</span>
+                    </Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
-                        id="register-password-confirm"
-                        type={showRegisterPasswordConfirm ? "text" : "password"}
+                        id="register-confirm-password"
+                        type={showRegisterConfirmPassword ? "text" : "password"}
                         placeholder="Şifrenizi tekrar girin"
-                        className="pl-10 pr-10"
-                        value={registerPasswordConfirm}
-                        onChange={(e) => setRegisterPasswordConfirm(e.target.value)}
+                        className="pl-10 pr-12"
+                        value={registerConfirmPassword}
+                        onChange={(e) => setRegisterConfirmPassword(e.target.value)}
                         required
-                        data-testid="input-register-password-confirm"
+                        minLength={6}
+                        data-testid="input-register-confirm-password"
                       />
                       <button
                         type="button"
-                        onClick={() => setShowRegisterPasswordConfirm(!showRegisterPasswordConfirm)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                        data-testid="button-toggle-register-password-confirm"
+                        className="absolute right-3 top-1/2 -translate-y-1/2"
+                        onClick={() => setShowRegisterConfirmPassword(!showRegisterConfirmPassword)}
+                        data-testid="button-toggle-register-confirm-password"
                       >
-                        {showRegisterPasswordConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showRegisterConfirmPassword ? (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        )}
                       </button>
                     </div>
                   </div>
+                  
                   <div className="space-y-2">
                     <Label htmlFor="register-company">Firma Adı</Label>
                     <div className="relative">
@@ -358,7 +403,7 @@ export default function AuthPage() {
                       <Input
                         id="register-company"
                         type="text"
-                        placeholder="Firma adını girin (opsiyonel)"
+                        placeholder="Firma adınızı girin (opsiyonel)"
                         className="pl-10"
                         value={registerCompanyName}
                         onChange={(e) => setRegisterCompanyName(e.target.value)}
@@ -366,53 +411,65 @@ export default function AuthPage() {
                       />
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="register-country">Ülke <span className="text-red-500">*</span></Label>
-                    <div className="relative">
-                      <Globe className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="register-country"
-                        type="text"
-                        placeholder="Ülkenizi girin"
-                        className="pl-10"
-                        value={registerCountry}
-                        onChange={(e) => setRegisterCountry(e.target.value)}
-                        required
-                        data-testid="input-register-country"
-                      />
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="register-country">
+                        Ülke <span className="text-destructive">*</span>
+                      </Label>
+                      <div className="relative">
+                        <Globe className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          id="register-country"
+                          type="text"
+                          placeholder="Ülke"
+                          className="pl-10"
+                          value={registerCountry}
+                          onChange={(e) => setRegisterCountry(e.target.value)}
+                          required
+                          data-testid="input-register-country"
+                        />
+                      </div>
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="register-city">
+                        Şehir <span className="text-destructive">*</span>
+                      </Label>
+                      <div className="relative">
+                        <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          id="register-city"
+                          type="text"
+                          placeholder="Şehir"
+                          className="pl-10"
+                          value={registerCity}
+                          onChange={(e) => setRegisterCity(e.target.value)}
+                          required
+                          data-testid="input-register-city"
+                        />
+                      </div>
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="register-city">Şehir <span className="text-red-500">*</span></Label>
-                    <div className="relative">
-                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="register-city"
-                        type="text"
-                        placeholder="Şehrinizi girin"
-                        className="pl-10"
-                        value={registerCity}
-                        onChange={(e) => setRegisterCity(e.target.value)}
-                        required
-                        data-testid="input-register-city"
-                      />
-                    </div>
-                  </div>
+                  
                   <Button
                     type="submit"
                     className="w-full"
                     disabled={registerMutation.isPending}
                     data-testid="button-register-submit"
                   >
-                    {registerMutation.isPending ? "Kayıt oluşturuluyor..." : "Kayıt Ol"}
+                    {registerMutation.isPending ? "Kayıt yapılıyor..." : "Kayıt Ol"}
                   </Button>
                 </form>
                 
                 <div className="mt-4 text-center">
                   <Button 
                     variant="ghost" 
-                    className="text-sm text-muted-foreground hover:text-primary"
-                    onClick={() => setShowRegister(false)}
+                    className="text-sm text-muted-foreground hover:text-primary h-auto p-0 font-normal underline-offset-4 hover:underline"
+                    onClick={() => {
+                      setIsRegistering(false);
+                      resetRegisterForm();
+                    }}
                     data-testid="button-back-to-login"
                   >
                     Zaten hesabınız var mı? Giriş Yap
