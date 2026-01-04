@@ -379,6 +379,14 @@ export default function ProjectDetail() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {project.customerId && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Müşteri</p>
+                <p className="font-medium">
+                  {customers.find(c => c.id === project.customerId)?.name || "-"}
+                </p>
+              </div>
+            )}
             {project.location && (
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -404,8 +412,38 @@ export default function ProjectDetail() {
                   <span>Tarih Aralığı</span>
                 </div>
                 <p className="font-medium">
-                  {project.startDate} - {project.endDate}
+                  {project.startDate || "-"} - {project.endDate || "-"}
                 </p>
+              </div>
+            )}
+            {project.contractType && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Sözleşme Türü</p>
+                <p className="font-medium">{project.contractType}</p>
+              </div>
+            )}
+            {project.contractAmount && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Sözleşme Tutarı</p>
+                <p className="font-medium">{Number(project.contractAmount).toLocaleString('tr-TR')} ₺</p>
+              </div>
+            )}
+            {project.profitMargin && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Kâr Marjı</p>
+                <p className="font-medium">%{project.profitMargin}</p>
+              </div>
+            )}
+            {project.advancePayment && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Avans</p>
+                <p className="font-medium">{Number(project.advancePayment).toLocaleString('tr-TR')} ₺</p>
+              </div>
+            )}
+            {project.advanceDeductionRate && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Avans Kesinti Oranı</p>
+                <p className="font-medium">%{project.advanceDeductionRate}</p>
               </div>
             )}
           </div>
