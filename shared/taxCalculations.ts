@@ -88,8 +88,12 @@ export function calculateIncomeTax(income: number): {
 /**
  * Kurumlar Vergisi Hesaplama
  * 2025 oranı: %25
+ * Not: Zarar durumunda (negatif kar) vergi hesaplanmaz
  */
 export function calculateCorporateTax(profit: number, rate: number = 25): number {
+  if (profit <= 0) {
+    return 0;
+  }
   return (profit * rate) / 100;
 }
 
@@ -128,8 +132,12 @@ export function calculateDividendWithholding(dividendAmount: number): number {
  * Geçici Vergi Hesaplama
  * 3 aylık dönemler için
  * Oran: %25 (Kurumlar vergisi oranıyla aynı)
+ * Not: Zarar durumunda vergi hesaplanmaz
  */
 export function calculateAdvanceTax(quarterlyProfit: number): number {
+  if (quarterlyProfit <= 0) {
+    return 0;
+  }
   return calculateCorporateTax(quarterlyProfit, 25);
 }
 
