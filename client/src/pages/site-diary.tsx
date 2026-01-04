@@ -39,7 +39,7 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Plus, Search, Calendar as CalendarIcon, Loader2, Image, X, Camera, FolderOpen } from "lucide-react";
+import { Plus, Search, Calendar as CalendarIcon, Loader2, Image, X, Camera, FolderOpen, ArrowLeft } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertSiteDiarySchema, type InsertSiteDiary, type SiteDiary, type Project } from "@shared/schema";
@@ -79,6 +79,7 @@ export default function SiteDiary() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [photoToEdit, setPhotoToEdit] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [returnToProject, setReturnToProject] = useState<string | null>(null);
 
   // Form setup - must be before useEffects that use it
   const form = useForm<InsertSiteDiary>({
@@ -308,6 +309,44 @@ export default function SiteDiary() {
     setIsDialogOpen(true);
   };
 
+  // Handle URL parameters for edit/delete from project detail page
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const editId = searchParams.get("edit");
+    const deleteId = searchParams.get("delete");
+    const fromProject = searchParams.get("from") === "project";
+    const projectIdParam = searchParams.get("projectId");
+
+    if (fromProject && projectIdParam) {
+      setReturnToProject(projectIdParam);
+    }
+
+    if (editId && diaryEntries && diaryEntries.length > 0) {
+      const entryToEdit = diaryEntries.find((e: SiteDiary) => e.id === editId);
+      if (entryToEdit) {
+        handleEditEntry(entryToEdit);
+        window.history.replaceState({}, "", "/santiye-defteri");
+      }
+    }
+
+    if (deleteId && diaryEntries && diaryEntries.length > 0) {
+      const entryToDelete = diaryEntries.find((e: SiteDiary) => e.id === deleteId);
+      if (entryToDelete) {
+        setDeleteEntryId(deleteId);
+        window.history.replaceState({}, "", "/santiye-defteri");
+      }
+    }
+  }, [diaryEntries]);
+
+  // Handle back navigation
+  const handleBack = () => {
+    if (returnToProject) {
+      setLocation(`/projeler/${returnToProject}`);
+    } else {
+      setLocation("/projeler");
+    }
+  };
+
   const handleDeleteEntry = (id: string) => {
     setDeleteEntryId(id);
   };
@@ -362,9 +401,16 @@ export default function SiteDiary() {
       <PrintHeader documentTitle="ŞANTİYE DEFTERİ" />
       
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Şantiye Defteri</h1>
-          <p className="text-muted-foreground mt-1">Günlük şantiye raporları ve çalışma kayıtları</p>
+        <div className="flex items-center gap-4">
+          {returnToProject && (
+            <Button variant="ghost" size="icon" onClick={handleBack} data-testid="button-back">
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+          )}
+          <div>
+            <h1 className="text-3xl font-bold">Şantiye Defteri</h1>
+            <p className="text-muted-foreground mt-1">Günlük şantiye raporları ve çalışma kayıtları</p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <PrintButton />

@@ -37,7 +37,7 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Plus, Search, Calendar as CalendarIcon, Loader2, Edit2, Trash2, Users, Clock, X, Eye, Building2, FileText } from "lucide-react";
+import { Plus, Search, Calendar as CalendarIcon, Loader2, Edit2, Trash2, Users, Clock, X, Eye, Building2, FileText, ArrowLeft } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertTimesheetSchema, isGrubuEnum, type InsertTimesheet, type Timesheet, type Project, type Subcontractor } from "@shared/schema";
@@ -89,6 +89,7 @@ export default function Puantaj() {
   const [currentHours, setCurrentHours] = useState("");
   const [currentNotes, setCurrentNotes] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [returnToProject, setReturnToProject] = useState<string | null>(null);
 
   // Sync filter with active project
   useEffect(() => {
@@ -342,6 +343,44 @@ export default function Puantaj() {
     setDeleteEntryId(id);
   };
 
+  // Handle URL parameters for edit/delete from project detail page
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const editId = searchParams.get("edit");
+    const deleteId = searchParams.get("delete");
+    const fromProject = searchParams.get("from") === "project";
+    const projectIdParam = searchParams.get("projectId");
+
+    if (fromProject && projectIdParam) {
+      setReturnToProject(projectIdParam);
+    }
+
+    if (editId && timesheets.length > 0) {
+      const entryToEdit = timesheets.find(t => t.id === editId);
+      if (entryToEdit) {
+        handleEditEntry(entryToEdit);
+        window.history.replaceState({}, "", "/puantaj");
+      }
+    }
+
+    if (deleteId && timesheets.length > 0) {
+      const entryToDelete = timesheets.find(t => t.id === deleteId);
+      if (entryToDelete) {
+        setDeleteEntryId(deleteId);
+        window.history.replaceState({}, "", "/puantaj");
+      }
+    }
+  }, [timesheets]);
+
+  // Handle back navigation
+  const handleBack = () => {
+    if (returnToProject) {
+      setLocation(`/projeler/${returnToProject}`);
+    } else {
+      setLocation("/projeler");
+    }
+  };
+
   const confirmDelete = () => {
     if (deleteEntryId) {
       deleteEntryMutation.mutate(deleteEntryId);
@@ -400,12 +439,19 @@ export default function Puantaj() {
       <PrintHeader documentTitle="PUANTAJ LİSTESİ" />
       
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Puantaj</h1>
-          <p className="text-muted-foreground mt-1">Günlük işçi çalışma saatleri takibi</p>
-          {activeProject && (
-            <p className="text-sm text-primary mt-1">Aktif Proje: {activeProject.name}</p>
+        <div className="flex items-center gap-4">
+          {returnToProject && (
+            <Button variant="ghost" size="icon" onClick={handleBack} data-testid="button-back">
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
           )}
+          <div>
+            <h1 className="text-3xl font-bold">Puantaj</h1>
+            <p className="text-muted-foreground mt-1">Günlük işçi çalışma saatleri takibi</p>
+            {activeProject && (
+              <p className="text-sm text-primary mt-1">Aktif Proje: {activeProject.name}</p>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <PrintButton />

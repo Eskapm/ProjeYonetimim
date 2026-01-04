@@ -24,6 +24,7 @@ import {
   MoreVertical,
   X,
   Printer,
+  ArrowLeft,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -253,18 +254,27 @@ export default function WorkSchedule() {
     }
   };
 
+  // State for back navigation
+  const [returnToProject, setReturnToProject] = useState<string | null>(null);
+
   // Handle URL parameters for edit/delete from project detail page
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     const editId = searchParams.get("edit");
     const deleteId = searchParams.get("delete");
+    const fromProject = searchParams.get("from") === "project";
+    const projectIdParam = searchParams.get("projectId");
+
+    if (fromProject && projectIdParam) {
+      setReturnToProject(projectIdParam);
+    }
 
     if (editId && tasks) {
       const taskToEdit = tasks.find(t => t.id === editId);
       if (taskToEdit) {
         handleEdit(taskToEdit);
-        // Clean URL
-        setLocation("/is-programi");
+        // Clean URL but preserve project info for back navigation
+        window.history.replaceState({}, "", "/is-programi");
       }
     }
 
@@ -272,11 +282,20 @@ export default function WorkSchedule() {
       const taskToDelete = tasks.find(t => t.id === deleteId);
       if (taskToDelete) {
         setDeleteTaskId(deleteId);
-        // Clean URL
-        setLocation("/is-programi");
+        // Clean URL but preserve project info for back navigation
+        window.history.replaceState({}, "", "/is-programi");
       }
     }
-  }, [tasks, setLocation]);
+  }, [tasks]);
+
+  // Handle back navigation
+  const handleBack = () => {
+    if (returnToProject) {
+      setLocation(`/projeler/${returnToProject}`);
+    } else {
+      setLocation("/projeler");
+    }
+  };
 
   const handleDialogChange = (open: boolean) => {
     setIsDialogOpen(open);
@@ -379,9 +398,16 @@ export default function WorkSchedule() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex flex-col gap-8">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-4xl font-bold text-foreground">İş Programı</h1>
-              <p className="text-sm text-muted-foreground mt-2">Görev yönetimi ve takip sistemi</p>
+            <div className="flex items-center gap-4">
+              {returnToProject && (
+                <Button variant="ghost" size="icon" onClick={handleBack} data-testid="button-back">
+                  <ArrowLeft className="h-5 w-5" />
+                </Button>
+              )}
+              <div>
+                <h1 className="text-4xl font-bold text-foreground">İş Programı</h1>
+                <p className="text-sm text-muted-foreground mt-2">Görev yönetimi ve takip sistemi</p>
+              </div>
             </div>
             <div className="flex gap-2 no-print">
               <ExportToExcel

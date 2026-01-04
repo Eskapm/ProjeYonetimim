@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/select";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, type BudgetItem, type InsertBudgetItem, type Task, projectStatusEnum, contractTypeEnum, insertBudgetItemSchema, budgetItemStatusEnum, isGrubuEnum, rayicGrubuEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, type BudgetItem, type InsertBudgetItem, type Task, type Timesheet, type SiteDiary, projectStatusEnum, contractTypeEnum, insertBudgetItemSchema, budgetItemStatusEnum, isGrubuEnum, rayicGrubuEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -95,6 +95,22 @@ export default function ProjectDetail() {
 
   // Filter tasks for this project
   const projectTasks = allTasks.filter(task => task.projectId === projectId);
+
+  // Fetch timesheets for this project
+  const { data: allTimesheets = [] } = useQuery<Timesheet[]>({
+    queryKey: ["/api/timesheets"],
+  });
+
+  // Filter timesheets for this project
+  const projectTimesheets = allTimesheets.filter(ts => ts.projectId === projectId);
+
+  // Fetch site diary entries for this project
+  const { data: allSiteDiaries = [] } = useQuery<SiteDiary[]>({
+    queryKey: ["/api/site-diary"],
+  });
+
+  // Filter site diary entries for this project
+  const projectSiteDiaries = allSiteDiaries.filter(sd => sd.projectId === projectId);
 
   // Project form setup
   const form = useForm<InsertProject>({
@@ -307,44 +323,52 @@ export default function ProjectDetail() {
 
   // Task handlers
   const handleEditTask = (taskId: string) => {
-    setLocation(`/is-programi?edit=${taskId}`);
+    setLocation(`/is-programi?edit=${taskId}&from=project&projectId=${projectId}`);
   };
 
   const handleDeleteTask = (taskId: string) => {
-    setLocation(`/is-programi?delete=${taskId}`);
+    setLocation(`/is-programi?delete=${taskId}&from=project&projectId=${projectId}`);
   };
 
-  const mockTimesheets = [
-    {
-      id: "1",
-      date: "26.10.2024",
-      isGrubu: "Kaba İmalat",
-      workerCount: 15,
-      hours: 8,
-      notes: "Temel kazısı",
-    },
-    {
-      id: "2",
-      date: "26.10.2024",
-      isGrubu: "İnce İmalat",
-      workerCount: 8,
-      hours: 9,
-      notes: "Kalıp işleri",
-    },
-  ];
+  // Convert timesheets to TimesheetTable format
+  const formattedTimesheets = projectTimesheets.map(ts => ({
+    id: ts.id,
+    date: ts.date,
+    isGrubu: ts.isGrubu,
+    workerCount: ts.workerCount,
+    hours: Number(ts.hours) || 0,
+    notes: ts.notes || undefined,
+  }));
 
-  const mockDiaryEntries = [
-    {
-      id: "1",
-      date: "26.10.2024",
-      weather: "Bulutlu",
-      workDone: "Temel kazısı tamamlandı.\n2. kat kolon kalıpları yerleştirildi.\nBeton dökümü için hazırlık yapıldı.",
-      materialsUsed: "Beton C30: 45m³\nİnşaat Demiri: 2.5 ton\nKalıp malzemesi",
-      totalWorkers: 28,
-      issues: "Beton mikserinde küçük bir arıza oluştu, 2 saat gecikme yaşandı.",
-      notes: "Yarın hava durumu uygunsa beton dökümü yapılacak.",
-    },
-  ];
+  // Timesheet handlers
+  const handleEditTimesheet = (timesheetId: string) => {
+    setLocation(`/puantaj?edit=${timesheetId}&from=project&projectId=${projectId}`);
+  };
+
+  const handleDeleteTimesheet = (timesheetId: string) => {
+    setLocation(`/puantaj?delete=${timesheetId}&from=project&projectId=${projectId}`);
+  };
+
+  // Convert site diary entries to SiteDiaryCard format
+  const formattedSiteDiaries = projectSiteDiaries.map(sd => ({
+    id: sd.id,
+    date: sd.date,
+    weather: sd.weather || "",
+    workDone: sd.workDone || "",
+    materialsUsed: sd.materialsUsed || "",
+    totalWorkers: sd.totalWorkers || 0,
+    issues: sd.issues || "",
+    notes: sd.notes || "",
+  }));
+
+  // Site diary handlers
+  const handleEditSiteDiary = (diaryId: string) => {
+    setLocation(`/santiye-defteri?edit=${diaryId}&from=project&projectId=${projectId}`);
+  };
+
+  const handleDeleteSiteDiary = (diaryId: string) => {
+    setLocation(`/santiye-defteri?delete=${diaryId}&from=project&projectId=${projectId}`);
+  };
 
   const statusColors: Record<string, string> = {
     "Planlama": "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400",
@@ -551,9 +575,9 @@ export default function ProjectDetail() {
             </CardHeader>
             <CardContent>
               <TimesheetTable
-                entries={mockTimesheets}
-                onEdit={handleEdit}
-                onDelete={(id) => toast({ title: "Bilgi", description: "Puantaj silme işlemi için Puantaj sayfasını kullanın." })}
+                entries={formattedTimesheets}
+                onEdit={handleEditTimesheet}
+                onDelete={handleDeleteTimesheet}
               />
             </CardContent>
           </Card>
@@ -569,14 +593,18 @@ export default function ProjectDetail() {
               </Button>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {mockDiaryEntries.map((entry) => (
-                <SiteDiaryCard
-                  key={entry.id}
-                  entry={entry}
-                  onEdit={handleEdit}
-                  onDelete={() => toast({ title: "Bilgi", description: "Şantiye defteri silme işlemi için Şantiye Defteri sayfasını kullanın." })}
-                />
-              ))}
+              {formattedSiteDiaries.length === 0 ? (
+                <p className="text-muted-foreground col-span-2 text-center py-8">Henüz şantiye defteri kaydı bulunmuyor</p>
+              ) : (
+                formattedSiteDiaries.map((entry) => (
+                  <SiteDiaryCard
+                    key={entry.id}
+                    entry={entry}
+                    onEdit={() => handleEditSiteDiary(entry.id)}
+                    onDelete={() => handleDeleteSiteDiary(entry.id)}
+                  />
+                ))
+              )}
             </div>
           </div>
         </TabsContent>
