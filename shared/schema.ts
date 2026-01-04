@@ -448,7 +448,9 @@ export const contracts = pgTable("contracts", {
   signDate: date("sign_date"), // İmza tarihi
   status: text("status").notNull().default("Taslak"),
   advancePaymentRate: decimal("advance_payment_rate", { precision: 5, scale: 2 }).default("0"),
+  advanceDeductionRate: decimal("advance_deduction_rate", { precision: 5, scale: 2 }).default("0"), // Avans kesinti oranı
   retentionRate: decimal("retention_rate", { precision: 5, scale: 2 }).default("0"), // Teminat kesinti oranı
+  paymentMethod: text("payment_method"), // Ödeme yöntemi (Nakit, Havale/EFT, Çek, Kredi Kartı)
   description: text("description"),
   terms: text("terms"), // Sözleşme maddeleri
   notes: text("notes"),

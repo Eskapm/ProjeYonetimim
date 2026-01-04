@@ -278,7 +278,9 @@ export default function Contracts() {
       signDate: "",
       status: "Taslak",
       advancePaymentRate: "0",
+      advanceDeductionRate: "0",
       retentionRate: "0",
+      paymentMethod: "",
       description: "",
       terms: "",
       notes: "",
@@ -318,7 +320,9 @@ export default function Contracts() {
       signDate: contract.signDate || "",
       status: contract.status,
       advancePaymentRate: contract.advancePaymentRate || "0",
+      advanceDeductionRate: (contract as any).advanceDeductionRate || "0",
       retentionRate: contract.retentionRate || "0",
+      paymentMethod: (contract as any).paymentMethod || "",
       description: contract.description || "",
       terms: contract.terms || "",
       notes: contract.notes || "",
@@ -412,35 +416,46 @@ export default function Contracts() {
         }
       }
       
-      // Yeni sözleşme için proje tutarını güncelle ve avans kaydı oluştur
-      if (isNewContract && contract) {
-        const contractTotal = Number(contract.totalAmount || 0);
+      // Proje bilgilerini güncelle (hem yeni hem düzenleme için)
+      if (contract && contract.projectId) {
+        const contractTotal = Number(contract.totalAmount) || 0;
+        const advanceRate = Number(contract.advancePaymentRate) || 0;
+        const advanceDeductionRate = Number(contract.advanceDeductionRate) || 0;
+        const advanceAmount = contractTotal > 0 && advanceRate > 0 ? (contractTotal * advanceRate / 100) : 0;
         
-        // Proje sözleşme tutarını güncelle
-        if (contract.projectId && contractTotal > 0) {
+        // Proje sözleşme tutarını, avans tutarını ve avans kesinti oranını güncelle
+        const projectUpdateData: any = {};
+        if (contractTotal > 0) {
+          projectUpdateData.contractAmount = contractTotal.toFixed(2);
+        }
+        if (!isNaN(advanceAmount)) {
+          projectUpdateData.advancePayment = advanceAmount.toFixed(2);
+        }
+        if (!isNaN(advanceDeductionRate)) {
+          projectUpdateData.advanceDeductionRate = advanceDeductionRate.toFixed(2);
+        }
+        
+        if (Object.keys(projectUpdateData).length > 0) {
           try {
-            await apiRequest("PATCH", `/api/projects/${contract.projectId}`, {
-              contractAmount: contract.totalAmount,
-            });
+            await apiRequest("PATCH", `/api/projects/${contract.projectId}`, projectUpdateData);
             queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
           } catch (e) {
-            console.error("Proje tutarı güncellenemedi:", e);
+            console.error("Proje bilgileri güncellenemedi:", e);
             toast({
               title: "Uyarı",
-              description: "Proje sözleşme tutarı güncellenemedi",
+              description: "Proje bilgileri güncellenemedi",
             });
           }
         }
         
-        // Avans ödemesi kaydı oluştur (% > 0 ise)
-        const advanceRate = Number(contract.advancePaymentRate || 0);
-        if (advanceRate > 0 && contractTotal > 0 && contract.projectId) {
-          const advanceAmount = (contractTotal * advanceRate / 100);
+        // Yeni sözleşme için avans ödemesi kaydı oluştur (% > 0 ise)
+        if (isNewContract && advanceRate > 0 && contractTotal > 0 && advanceAmount > 0) {
           try {
             await apiRequest("POST", "/api/transactions", {
               projectId: contract.projectId,
-              type: "income",
-              incomeKind: "Avans",
+              type: "Gelir",
+              incomeKind: "Avans Ödemesi",
+              paymentMethod: contract.paymentMethod || null,
               description: `Sözleşme Avansı - ${contract.title} (%${advanceRate})`,
               amount: advanceAmount.toFixed(2),
               date: contract.signDate || new Date().toISOString().split('T')[0],
@@ -1116,6 +1131,27 @@ export default function Contracts() {
 
                 <FormField
                   control={form.control}
+                  name="advanceDeductionRate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Avans Kesinti Oranı (%)</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          value={field.value ?? "0"}
+                          type="number"
+                          step="0.01"
+                          placeholder="0"
+                          data-testid="input-contract-advance-deduction-rate"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
                   name="retentionRate"
                   render={({ field }) => (
                     <FormItem>
@@ -1130,6 +1166,33 @@ export default function Contracts() {
                           data-testid="input-contract-retention-rate"
                         />
                       </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="paymentMethod"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Ödeme Yöntemi</FormLabel>
+                      <Select
+                        onValueChange={field.onChange}
+                        value={field.value ?? ""}
+                      >
+                        <FormControl>
+                          <SelectTrigger data-testid="select-contract-payment-method">
+                            <SelectValue placeholder="Ödeme yöntemi seçin" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="Nakit">Nakit</SelectItem>
+                          <SelectItem value="Havale/EFT">Havale/EFT</SelectItem>
+                          <SelectItem value="Çek">Çek</SelectItem>
+                          <SelectItem value="Kredi Kartı">Kredi Kartı</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <FormMessage />
                     </FormItem>
                   )}
