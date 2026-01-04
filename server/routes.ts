@@ -275,6 +275,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.json(transaction);
     } catch (error: any) {
+      console.error("Transaction update error:", error);
       if (error instanceof ZodError) {
         return res.status(400).send(error.message || "Geçersiz işlem verisi");
       }
