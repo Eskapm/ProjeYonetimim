@@ -984,9 +984,11 @@ export default function Invoices() {
                         <Input
                           type="number"
                           step="0.01"
+                          min="0"
                           placeholder="0,00 TL"
                           {...field}
-                          value={field.value || "0"}
+                          value={field.value ?? ""}
+                          onChange={(e) => field.onChange(e.target.value)}
                           data-testid="input-paid-amount"
                         />
                       </FormControl>

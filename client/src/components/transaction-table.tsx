@@ -139,6 +139,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
               <TableHead className="print-hidden">Türü</TableHead>
               <TableHead className="print-hidden">Ödeme Yöntemi</TableHead>
               <TableHead className="print-hidden">Fatura No</TableHead>
+              <TableHead className="print-hidden">Kimden/Kime</TableHead>
               <TableHead className="print:w-[70px] print:min-w-[70px]">İş Grubu</TableHead>
               <TableHead className="print:w-[70px] print:min-w-[70px]">Rayiç Grubu</TableHead>
               <TableHead className="print:w-[100px] print:min-w-[100px]">Açıklama</TableHead>
@@ -150,7 +151,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
           <TableBody>
             {transactions.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={13} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={14} className="text-center text-muted-foreground py-8">
                   Henüz işlem kaydı bulunmamaktadır
                 </TableCell>
               </TableRow>
@@ -187,6 +188,11 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                     </TableCell>
                     <TableCell className="text-sm">
                       {transaction.invoiceNumber || "-"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {transaction.type === "Gelir" 
+                        ? (transaction.customerName || "-") 
+                        : (transaction.subcontractorName || "-")}
                     </TableCell>
                     <TableCell className="text-sm">{transaction.isGrubu || "-"}</TableCell>
                     <TableCell className="text-sm">{transaction.rayicGrubu || "-"}</TableCell>
