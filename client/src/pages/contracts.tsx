@@ -90,6 +90,7 @@ export default function Contracts() {
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [isInvoiced, setIsInvoiced] = useState(false);
   const [vatRate, setVatRate] = useState<number>(20);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Sync project filter with active project
   useEffect(() => {
@@ -373,6 +374,10 @@ export default function Contracts() {
   };
 
   const onSubmit = async (data: InsertContract) => {
+    // Çoklu tıklamayı önle
+    if (isSaving) return;
+    setIsSaving(true);
+    
     const contractType = form.watch("contractType");
     
     // Birim Fiyatlı sözleşme için tutarları ve KDV bilgilerini hesapla
@@ -385,48 +390,90 @@ export default function Contracts() {
     }
     
     try {
+      let contract: any;
+      let isNewContract = false;
+      
       if (editingContract) {
         const response = await apiRequest("PATCH", `/api/contracts/${editingContract.id}`, data);
-        const contract = await response.json();
+        contract = await response.json();
         
         // Birim Fiyatlı ise iş kalemlerini kaydet
         if (contractType === "Birim Fiyatlı") {
           await saveLineItems(contract.id);
         }
-        
-        queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
-        toast({
-          title: "Başarılı",
-          description: "Sözleşme başarıyla güncellendi",
-        });
-        setIsDialogOpen(false);
-        setEditingContract(null);
-        form.reset();
-        setLineItems([]);
       } else {
+        isNewContract = true;
         const response = await apiRequest("POST", "/api/contracts", data);
-        const contract = await response.json();
+        contract = await response.json();
         
         // Birim Fiyatlı ise iş kalemlerini kaydet
         if (contractType === "Birim Fiyatlı") {
           await saveLineItems(contract.id);
         }
-        
-        queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
-        toast({
-          title: "Başarılı",
-          description: "Sözleşme başarıyla oluşturuldu",
-        });
-        setIsDialogOpen(false);
-        form.reset();
-        setLineItems([]);
       }
+      
+      // Yeni sözleşme için proje tutarını güncelle ve avans kaydı oluştur
+      if (isNewContract && contract) {
+        const contractTotal = Number(contract.totalAmount || 0);
+        
+        // Proje sözleşme tutarını güncelle
+        if (contract.projectId && contractTotal > 0) {
+          try {
+            await apiRequest("PATCH", `/api/projects/${contract.projectId}`, {
+              contractAmount: contract.totalAmount,
+            });
+            queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+          } catch (e) {
+            console.error("Proje tutarı güncellenemedi:", e);
+            toast({
+              title: "Uyarı",
+              description: "Proje sözleşme tutarı güncellenemedi",
+            });
+          }
+        }
+        
+        // Avans ödemesi kaydı oluştur (% > 0 ise)
+        const advanceRate = Number(contract.advancePaymentRate || 0);
+        if (advanceRate > 0 && contractTotal > 0 && contract.projectId) {
+          const advanceAmount = (contractTotal * advanceRate / 100);
+          try {
+            await apiRequest("POST", "/api/transactions", {
+              projectId: contract.projectId,
+              type: "income",
+              incomeKind: "Avans",
+              description: `Sözleşme Avansı - ${contract.title} (%${advanceRate})`,
+              amount: advanceAmount.toFixed(2),
+              date: contract.signDate || new Date().toISOString().split('T')[0],
+              status: "Beklemede",
+            });
+            queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
+          } catch (e) {
+            console.error("Avans kaydı oluşturulamadı:", e);
+            toast({
+              title: "Uyarı",
+              description: "Avans kaydı oluşturulamadı",
+            });
+          }
+        }
+      }
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
+      toast({
+        title: "Başarılı",
+        description: editingContract ? "Sözleşme başarıyla güncellendi" : "Sözleşme başarıyla oluşturuldu",
+      });
+      setIsDialogOpen(false);
+      setEditingContract(null);
+      form.reset();
+      setLineItems([]);
     } catch (error: any) {
       toast({
         title: "Hata",
         description: error.message || "Sözleşme kaydedilirken bir hata oluştu",
         variant: "destructive",
       });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -1164,10 +1211,10 @@ export default function Contracts() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={createContractMutation.isPending || updateContractMutation.isPending}
+                  disabled={isSaving}
                   data-testid="button-save-contract"
                 >
-                  {(createContractMutation.isPending || updateContractMutation.isPending) && (
+                  {isSaving && (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   )}
                   {editingContract ? "Güncelle" : "Oluştur"}
