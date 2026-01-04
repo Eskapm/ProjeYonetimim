@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -79,6 +80,7 @@ export default function Contracts() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingContract, setEditingContract] = useState<Contract | null>(null);
   const [deleteContractId, setDeleteContractId] = useState<string | null>(null);
+  const [location, setLocation] = useLocation();
   const { toast } = useToast();
 
   // Birim Fiyatlı sözleşme için state'ler
@@ -251,10 +253,10 @@ export default function Contracts() {
     });
   }, [contracts, projects, searchTerm, statusFilter]);
 
-  const handleAddContract = () => {
+  const handleAddContract = useCallback((preselectedProjectId?: string) => {
     setEditingContract(null);
     form.reset({
-      projectId: "",
+      projectId: preselectedProjectId || "",
       partyType: "Müşteri",
       relatedPartyId: "",
       title: "",
@@ -275,7 +277,21 @@ export default function Contracts() {
     setIsInvoiced(false);
     setVatRate(20);
     setIsDialogOpen(true);
-  };
+  }, [form]);
+
+  // URL parametresinden proje seçimi kontrolü
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const action = params.get('action');
+    const projectId = params.get('projectId');
+    
+    if (action === 'add' && !isDialogOpen) {
+      // URL'yi temizle
+      setLocation('/sozlesmeler', { replace: true });
+      // Formu aç, varsa proje seçili olarak
+      handleAddContract(projectId || undefined);
+    }
+  }, [location, isDialogOpen, setLocation, handleAddContract]);
 
   const handleEditContract = async (contract: Contract) => {
     setEditingContract(contract);
@@ -454,7 +470,7 @@ export default function Contracts() {
           <h1 className="text-3xl font-bold">Sözleşme Yönetimi</h1>
           <p className="text-muted-foreground">Proje sözleşmelerini yönetin</p>
         </div>
-        <Button onClick={handleAddContract} data-testid="button-add-contract">
+        <Button onClick={() => handleAddContract()} data-testid="button-add-contract">
           <Plus className="h-4 w-4 mr-2" />
           Yeni Sözleşme
         </Button>

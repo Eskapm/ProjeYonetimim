@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, Search, Loader2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, projectStatusEnum, contractTypeEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, projectStatusEnum, contractTypeEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -59,13 +59,6 @@ export default function Projects() {
     queryKey: ["/api/customers"],
   });
 
-  // Fetch contracts (müşteri sözleşmeleri)
-  const { data: contracts = [] } = useQuery<Contract[]>({
-    queryKey: ["/api/contracts"],
-  });
-
-  // Müşteri sözleşmelerini filtrele
-  const customerContracts = contracts.filter(c => c.partyType === "Müşteri");
 
   // Create project mutation
   const createProjectMutation = useMutation({
@@ -166,7 +159,6 @@ export default function Projects() {
       notes: data.notes || null,
       // Explicitly convert empty string, "none", or undefined to null
       customerId: (data.customerId === "" || data.customerId === "none" || !data.customerId) ? null : data.customerId,
-      contractId: (data.contractId === "" || data.contractId === "none" || !data.contractId) ? null : data.contractId,
       contractType: (data.contractType === "" || data.contractType === "none" || !data.contractType) ? null : data.contractType,
       contractAmount: data.contractAmount || null,
       profitMargin: data.profitMargin || null,
@@ -193,7 +185,6 @@ export default function Projects() {
       description: "",
       notes: "",
       customerId: "none",
-      contractId: "none",
       contractType: "",
       contractAmount: "",
       profitMargin: "",
@@ -215,7 +206,6 @@ export default function Projects() {
       description: project.description ?? "",
       notes: project.notes ?? "",
       customerId: project.customerId ?? "none",
-      contractId: project.contractId ?? "none",
       contractType: project.contractType ?? "",
       contractAmount: project.contractAmount ?? "",
       profitMargin: project.profitMargin ?? "",
@@ -525,10 +515,7 @@ export default function Projects() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Müşteri</FormLabel>
-                      <Select onValueChange={(value) => {
-                        field.onChange(value);
-                        form.setValue("contractId", "none");
-                      }} value={field.value || "none"}>
+                      <Select onValueChange={field.onChange} value={field.value || "none"}>
                         <FormControl>
                           <SelectTrigger data-testid="select-project-customer">
                             <SelectValue placeholder="Müşteri seçin" />
@@ -546,39 +533,6 @@ export default function Projects() {
                       <FormMessage />
                     </FormItem>
                   )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="contractId"
-                  render={({ field }) => {
-                    const selectedCustomerId = form.watch("customerId");
-                    // Sadece Müşteri sözleşmelerini ve seçilen müşteriyle eşleşenleri filtrele
-                    const availableContracts = customerContracts.filter(
-                      c => c.partyType === "Müşteri" && c.relatedPartyId === selectedCustomerId
-                    );
-                    return (
-                      <FormItem>
-                        <FormLabel>Müşteri Sözleşmesi</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || "none"}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-project-contract">
-                              <SelectValue placeholder="Sözleşme seçin" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="none">Sözleşme yok</SelectItem>
-                            {availableContracts.map((contract) => (
-                              <SelectItem key={contract.id} value={contract.id}>
-                                {contract.title} - {Number(contract.totalAmount).toLocaleString('tr-TR')} ₺
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    );
-                  }}
                 />
 
                 <FormField
