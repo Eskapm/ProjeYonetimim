@@ -198,6 +198,16 @@ export default function Transactions() {
       description: data.description || null,
       invoiceNumber: data.invoiceNumber || null,
       subcontractorId: data.subcontractorId || null,
+      customerId: data.customerId || null,
+      expenseKind: data.expenseKind || null,
+      incomeKind: data.incomeKind || null,
+      paymentMethod: data.paymentMethod || null,
+      receiptNumber: data.receiptNumber || null,
+      progressPaymentId: data.progressPaymentId || null,
+      isGrubu: data.isGrubu || null,
+      rayicGrubu: data.rayicGrubu || null,
+      // Tarih boşsa mevcut tarihi koru veya bugünü kullan
+      date: data.date || (editingTransaction?.date) || new Date().toISOString().split("T")[0],
     };
 
     if (editingTransaction) {
