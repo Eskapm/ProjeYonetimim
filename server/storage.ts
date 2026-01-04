@@ -19,6 +19,8 @@ import {
   type InsertInvoice,
   type ProgressPayment,
   type InsertProgressPayment,
+  type ProgressPaymentLineItem,
+  type InsertProgressPaymentLineItem,
   type Task,
   type InsertTask,
   type BudgetItem,
@@ -40,6 +42,7 @@ import {
   timesheets,
   invoices,
   progressPayments,
+  progressPaymentLineItems,
   tasks,
   budgetItems,
   contracts,
@@ -116,9 +119,18 @@ export interface IStorage {
   // Progress Payment methods
   getProgressPayments(): Promise<ProgressPayment[]>;
   getProgressPayment(id: string): Promise<ProgressPayment | undefined>;
+  getProgressPaymentsByProject(projectId: string): Promise<ProgressPayment[]>;
+  getProgressPaymentsByContract(contractId: string): Promise<ProgressPayment[]>;
   createProgressPayment(payment: InsertProgressPayment): Promise<ProgressPayment>;
   updateProgressPayment(id: string, payment: Partial<InsertProgressPayment>): Promise<ProgressPayment | undefined>;
   deleteProgressPayment(id: string): Promise<boolean>;
+
+  // Progress Payment Line Item methods
+  getProgressPaymentLineItems(progressPaymentId: string): Promise<ProgressPaymentLineItem[]>;
+  createProgressPaymentLineItem(item: InsertProgressPaymentLineItem): Promise<ProgressPaymentLineItem>;
+  updateProgressPaymentLineItem(id: string, item: Partial<InsertProgressPaymentLineItem>): Promise<ProgressPaymentLineItem | undefined>;
+  deleteProgressPaymentLineItem(id: string): Promise<boolean>;
+  deleteProgressPaymentLineItemsByPayment(progressPaymentId: string): Promise<boolean>;
 
   // Task methods
   getTasks(): Promise<Task[]>;
@@ -438,6 +450,39 @@ export class DatabaseStorage implements IStorage {
   async deleteProgressPayment(id: string): Promise<boolean> {
     const result = await db.delete(progressPayments).where(eq(progressPayments.id, id));
     return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  async getProgressPaymentsByProject(projectId: string): Promise<ProgressPayment[]> {
+    return await db.select().from(progressPayments).where(eq(progressPayments.projectId, projectId));
+  }
+
+  async getProgressPaymentsByContract(contractId: string): Promise<ProgressPayment[]> {
+    return await db.select().from(progressPayments).where(eq(progressPayments.contractId, contractId));
+  }
+
+  // Progress Payment Line Item methods
+  async getProgressPaymentLineItems(progressPaymentId: string): Promise<ProgressPaymentLineItem[]> {
+    return await db.select().from(progressPaymentLineItems).where(eq(progressPaymentLineItems.progressPaymentId, progressPaymentId));
+  }
+
+  async createProgressPaymentLineItem(item: InsertProgressPaymentLineItem): Promise<ProgressPaymentLineItem> {
+    const [newItem] = await db.insert(progressPaymentLineItems).values(item).returning();
+    return newItem;
+  }
+
+  async updateProgressPaymentLineItem(id: string, item: Partial<InsertProgressPaymentLineItem>): Promise<ProgressPaymentLineItem | undefined> {
+    const [updated] = await db.update(progressPaymentLineItems).set(item).where(eq(progressPaymentLineItems.id, id)).returning();
+    return updated;
+  }
+
+  async deleteProgressPaymentLineItem(id: string): Promise<boolean> {
+    const result = await db.delete(progressPaymentLineItems).where(eq(progressPaymentLineItems.id, id));
+    return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  async deleteProgressPaymentLineItemsByPayment(progressPaymentId: string): Promise<boolean> {
+    const result = await db.delete(progressPaymentLineItems).where(eq(progressPaymentLineItems.progressPaymentId, progressPaymentId));
+    return result.rowCount ? result.rowCount >= 0 : true;
   }
 
   // Task methods

@@ -693,6 +693,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Proje bazında sözleşmeleri getir (hakediş için otomatik değer çekme)
+  app.get("/api/progress-payments/contract-info/:projectId", requireAuth, async (req, res) => {
+    try {
+      const contracts = await storage.getContracts();
+      const projectContracts = contracts.filter(c => c.projectId === req.params.projectId);
+      res.json(projectContracts);
+    } catch (error) {
+      res.status(500).send("Sözleşme bilgileri yüklenirken hata oluştu");
+    }
+  });
+
+  // Hakediş için önceki kümülatif miktarları getir (birim fiyatlı)
+  app.get("/api/progress-payments/previous-quantities/:contractId", requireAuth, async (req, res) => {
+    try {
+      const payments = await storage.getProgressPaymentsByContract(req.params.contractId);
+      const previousQuantities: Record<string, string> = {};
+      
+      // Her sözleşme iş kalemi için tüm önceki hakediş miktarlarını topla
+      for (const payment of payments) {
+        const lineItems = await storage.getProgressPaymentLineItems(payment.id);
+        for (const item of lineItems) {
+          const key = item.contractLineItemId || item.itemName;
+          const prev = parseFloat(previousQuantities[key] || "0");
+          previousQuantities[key] = (prev + parseFloat(item.currentQuantity)).toString();
+        }
+      }
+      
+      res.json(previousQuantities);
+    } catch (error) {
+      res.status(500).send("Önceki hakediş miktarları yüklenirken hata oluştu");
+    }
+  });
+
   app.post("/api/progress-payments", requireAuth, async (req, res) => {
     try {
       const validatedData = insertProgressPaymentSchema.parse(req.body);
@@ -759,6 +792,78 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).send(error.message || "Geçersiz hakediş verisi");
       }
       res.status(500).send("Hakediş güncellenirken hata oluştu");
+    }
+  });
+
+  // Hakediş onaylandığında otomatik gelir/gider işlemi oluştur
+  app.post("/api/progress-payments/:id/approve", requireAuth, async (req, res) => {
+    try {
+      const payment = await storage.getProgressPayment(req.params.id);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
+
+      // Zaten işlem oluşturulmuş mu kontrol et
+      if (payment.linkedTransactionId) {
+        return res.status(400).send("Bu hakediş için zaten işlem oluşturulmuş");
+      }
+
+      const project = await storage.getProject(payment.projectId);
+      if (!project) {
+        return res.status(404).send("Proje bulunamadı");
+      }
+
+      const netPayment = parseFloat(payment.netPayment || payment.amount);
+      const paymentDirection = payment.paymentDirection || "Müşteriye";
+      
+      let transactionData: any;
+
+      if (paymentDirection === "Müşteriye") {
+        // Müşteriye hakediş = Gelir işlemi
+        transactionData = {
+          projectId: payment.projectId,
+          date: payment.date,
+          type: "Gelir",
+          amount: netPayment.toString(),
+          incomeKind: "Hakediş Ödemesi",
+          customerId: payment.customerId || project.customerId,
+          linkedProgressPaymentId: payment.id,
+          description: `${payment.paymentNumber}. Hakediş - ${payment.description}`,
+          paymentMethod: null,
+          isGrubu: null,
+          rayicGrubu: null,
+        };
+      } else {
+        // Taşeron/Tedarikçiye hakediş = Gider işlemi
+        transactionData = {
+          projectId: payment.projectId,
+          date: payment.date,
+          type: "Gider",
+          amount: netPayment.toString(),
+          expenseKind: "Taşeron Ödemesi",
+          subcontractorId: payment.subcontractorId,
+          progressPaymentId: payment.id,
+          description: `${payment.paymentNumber}. Hakediş - ${payment.description}`,
+          paymentMethod: null,
+          isGrubu: "Genel Giderler ve Endirekt Giderler",
+          rayicGrubu: "İşçilik",
+        };
+      }
+
+      // İşlemi oluştur
+      const transaction = await storage.createTransaction(transactionData);
+
+      // Hakediş kaydını güncelle
+      const updatedPayment = await storage.updateProgressPayment(payment.id, {
+        linkedTransactionId: transaction.id,
+        status: "Ödendi",
+        receivedAmount: netPayment.toString(),
+      });
+
+      res.json({ payment: updatedPayment, transaction });
+    } catch (error: any) {
+      console.error("Progress payment approval error:", error);
+      res.status(500).send("Hakediş onaylanırken hata oluştu");
     }
   });
 
