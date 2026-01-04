@@ -714,7 +714,10 @@ export default function SiteDiary() {
                 <FormField
                   control={form.control}
                   name="totalWorkers"
-                  render={({ field }) => (
+                  render={({ field }) => {
+                    // Local state to control input value independently
+                    const displayValue = field.value === undefined || field.value === null ? "" : String(field.value);
+                    return (
                     <FormItem>
                       <FormLabel className="flex items-center gap-2">
                         Toplam İşçi Sayısı
@@ -724,17 +727,22 @@ export default function SiteDiary() {
                       </FormLabel>
                       <FormControl>
                         <Input
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
                           placeholder="0"
-                          min="0"
-                          value={field.value === undefined || field.value === null ? "" : String(field.value)}
+                          value={displayValue}
                           onChange={(e) => {
                             const value = e.target.value;
+                            // Allow empty string
                             if (value === "") {
-                              field.onChange(undefined);
-                            } else {
+                              field.onChange(null);
+                              return;
+                            }
+                            // Only allow numeric input
+                            if (/^\d*$/.test(value)) {
                               const parsed = parseInt(value, 10);
-                              field.onChange(isNaN(parsed) ? undefined : parsed);
+                              field.onChange(isNaN(parsed) ? null : parsed);
                             }
                           }}
                           onBlur={field.onBlur}
@@ -763,7 +771,8 @@ export default function SiteDiary() {
                       )}
                       <FormMessage />
                     </FormItem>
-                  )}
+                  );
+                  }}
                 />
               </div>
 
