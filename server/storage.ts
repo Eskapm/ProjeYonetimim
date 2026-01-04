@@ -1,4 +1,4 @@
-import { eq, and, sum } from "drizzle-orm";
+import { eq, and, sum, ne } from "drizzle-orm";
 import { db } from "./db";
 import {
   type User,
@@ -83,6 +83,7 @@ export interface IStorage {
   // Transaction methods
   getTransactions(): Promise<Transaction[]>;
   getTransaction(id: string): Promise<Transaction | undefined>;
+  getTransactionByInvoiceNumber(invoiceNumber: string, excludeId?: string): Promise<Transaction | undefined>;
   createTransaction(transaction: InsertTransaction): Promise<Transaction>;
   updateTransaction(id: string, transaction: Partial<InsertTransaction>): Promise<Transaction | undefined>;
   deleteTransaction(id: string): Promise<boolean>;
@@ -107,6 +108,7 @@ export interface IStorage {
   // Invoice methods
   getInvoices(): Promise<Invoice[]>;
   getInvoice(id: string): Promise<Invoice | undefined>;
+  getInvoiceByNumber(invoiceNumber: string, excludeId?: string): Promise<Invoice | undefined>;
   createInvoice(invoice: InsertInvoice): Promise<Invoice>;
   updateInvoice(id: string, invoice: Partial<InsertInvoice>): Promise<Invoice | undefined>;
   deleteInvoice(id: string): Promise<boolean>;
@@ -278,6 +280,17 @@ export class DatabaseStorage implements IStorage {
     return transaction;
   }
 
+  async getTransactionByInvoiceNumber(invoiceNumber: string, excludeId?: string): Promise<Transaction | undefined> {
+    const conditions = [eq(transactions.invoiceNumber, invoiceNumber)];
+    if (excludeId) {
+      conditions.push(ne(transactions.id, excludeId));
+    }
+    const [transaction] = await db.select().from(transactions)
+      .where(and(...conditions))
+      .limit(1);
+    return transaction;
+  }
+
   async createTransaction(transaction: InsertTransaction): Promise<Transaction> {
     const [newTransaction] = await db.insert(transactions).values(transaction).returning();
     return newTransaction;
@@ -373,6 +386,17 @@ export class DatabaseStorage implements IStorage {
 
   async getInvoice(id: string): Promise<Invoice | undefined> {
     const [invoice] = await db.select().from(invoices).where(eq(invoices.id, id)).limit(1);
+    return invoice;
+  }
+
+  async getInvoiceByNumber(invoiceNumber: string, excludeId?: string): Promise<Invoice | undefined> {
+    const conditions = [eq(invoices.invoiceNumber, invoiceNumber)];
+    if (excludeId) {
+      conditions.push(ne(invoices.id, excludeId));
+    }
+    const [invoice] = await db.select().from(invoices)
+      .where(and(...conditions))
+      .limit(1);
     return invoice;
   }
 

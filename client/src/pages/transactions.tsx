@@ -51,6 +51,7 @@ import {
   isGrubuEnum,
   rayicGrubuEnum,
   incomeKindEnum,
+  expenseKindEnum,
   paymentMethodEnum,
 } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -185,6 +186,9 @@ export default function Transactions() {
       isGrubu: "",
       rayicGrubu: "",
       invoiceNumber: "",
+      expenseKind: "",
+      paymentMethod: "",
+      receiptNumber: "",
     },
   });
 
@@ -215,6 +219,11 @@ export default function Transactions() {
       rayicGrubu: "",
       invoiceNumber: "",
       subcontractorId: "",
+      expenseKind: "",
+      paymentMethod: "",
+      receiptNumber: "",
+      incomeKind: "",
+      checkDueDate: "",
     });
     setIsDialogOpen(true);
   };
@@ -231,6 +240,11 @@ export default function Transactions() {
       rayicGrubu: transaction.rayicGrubu,
       invoiceNumber: transaction.invoiceNumber ?? "",
       subcontractorId: transaction.subcontractorId ?? "",
+      expenseKind: transaction.expenseKind ?? "",
+      incomeKind: transaction.incomeKind ?? "",
+      paymentMethod: transaction.paymentMethod ?? "",
+      receiptNumber: transaction.receiptNumber ?? "",
+      checkDueDate: transaction.checkDueDate ?? "",
     });
     setIsDialogOpen(true);
   };
@@ -288,13 +302,16 @@ export default function Transactions() {
     "Tarih": transaction.date,
     "Proje": transaction.projectName,
     "Tür": transaction.type,
-    "Gelir Türü": transaction.type === "Gelir" ? (transaction.incomeKind || "-") : "-",
-    "Ödeme Yöntemi": transaction.type === "Gelir" ? (transaction.paymentMethod || "-") : "-",
+    "Türü": transaction.type === "Gelir" 
+      ? (transaction.incomeKind || "-") 
+      : (transaction.expenseKind || "-"),
+    "Ödeme Yöntemi": transaction.paymentMethod || "-",
+    "Fatura No": transaction.invoiceNumber || "-",
+    "Makbuz/Dekont No": transaction.receiptNumber || "-",
     "Tutar": parseFloat(transaction.amount).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     "İş Grubu": transaction.isGrubu || "-",
     "Rayiç Grubu": transaction.rayicGrubu || "-",
     "Açıklama": transaction.description || "-",
-    "Fatura No": transaction.invoiceNumber || "-",
   }));
 
   return (
@@ -829,6 +846,96 @@ export default function Transactions() {
                               ))}
                             </SelectContent>
                           </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="expenseKind"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Gider Türü</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value || ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-transaction-expense-kind">
+                                <SelectValue placeholder="Gider türü seçin" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {expenseKindEnum.map((kind) => (
+                                <SelectItem key={kind} value={kind}>
+                                  {kind}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
+                      name="paymentMethod"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Ödeme Yöntemi</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value || ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-transaction-expense-payment-method">
+                                <SelectValue placeholder="Ödeme yöntemi seçin" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {paymentMethodEnum.map((method) => (
+                                <SelectItem key={method} value={method}>
+                                  {method}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    {form.watch("paymentMethod") === "Çek" && (
+                      <FormField
+                        control={form.control}
+                        name="checkDueDate"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Çek Vade Tarihi</FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                value={field.value ?? ""}
+                                type="date"
+                                data-testid="input-transaction-expense-check-due-date"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+
+                    <FormField
+                      control={form.control}
+                      name="receiptNumber"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Makbuz/Dekont No</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              value={field.value ?? ""}
+                              placeholder="Örn: MK-2024-001"
+                              data-testid="input-transaction-expense-receipt-number"
+                            />
+                          </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}

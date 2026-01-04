@@ -27,12 +27,15 @@ interface TransactionWithProject {
   subcontractorName?: string;
   progressPaymentId: string | null;
   createdAt: Date | null;
-  // Gelir için yeni alanlar
+  // Gelir için alanlar
   incomeKind: string | null;
   customerId: string | null;
   customerName?: string;
   linkedProgressPaymentId: string | null;
   linkedProgressPaymentNumber?: number;
+  // Gider için alanlar
+  expenseKind: string | null;
+  // Ortak alanlar
   paymentMethod: string | null;
   checkDueDate: string | null;
   receiptNumber: string | null;
@@ -133,8 +136,9 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
               <TableHead className="w-[110px] min-w-[110px] print:w-[80px] print:min-w-[80px]">Tarih</TableHead>
               <TableHead className="print:w-[80px] print:min-w-[80px]">Proje</TableHead>
               <TableHead className="print:w-[60px] print:min-w-[60px]">Tür</TableHead>
-              <TableHead className="print-hidden">Gelir Türü</TableHead>
+              <TableHead className="print-hidden">Türü</TableHead>
               <TableHead className="print-hidden">Ödeme Yöntemi</TableHead>
+              <TableHead className="print-hidden">Fatura No</TableHead>
               <TableHead className="print:w-[70px] print:min-w-[70px]">İş Grubu</TableHead>
               <TableHead className="print:w-[70px] print:min-w-[70px]">Rayiç Grubu</TableHead>
               <TableHead className="print:w-[100px] print:min-w-[100px]">Açıklama</TableHead>
@@ -146,7 +150,7 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
           <TableBody>
             {transactions.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={13} className="text-center text-muted-foreground py-8">
                   Henüz işlem kaydı bulunmamaktadır
                 </TableCell>
               </TableRow>
@@ -174,10 +178,15 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                       </Badge>
                     </TableCell>
                     <TableCell className="text-sm">
-                      {transaction.type === "Gelir" ? (transaction.incomeKind || "-") : "-"}
+                      {transaction.type === "Gelir" 
+                        ? (transaction.incomeKind || "-") 
+                        : (transaction.expenseKind || "-")}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {transaction.type === "Gelir" ? (transaction.paymentMethod || "-") : "-"}
+                      {transaction.paymentMethod || "-"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {transaction.invoiceNumber || "-"}
                     </TableCell>
                     <TableCell className="text-sm">{transaction.isGrubu || "-"}</TableCell>
                     <TableCell className="text-sm">{transaction.rayicGrubu || "-"}</TableCell>
