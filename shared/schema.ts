@@ -74,6 +74,9 @@ export const vatRateEnum = [0, 1, 10, 20] as const;
 // Hakediş durumları
 export const progressPaymentStatusEnum = ["Bekliyor", "Kısmi Ödendi", "Ödendi"] as const;
 
+// Hakediş yönü (kime yapılıyor)
+export const progressPaymentDirectionEnum = ["Müşteriye", "Taşeron/Tedarikçiye"] as const;
+
 // Bütçe kalemi durumları
 export const budgetItemStatusEnum = ["Başlamadı", "Devam Ediyor", "Tamamlandı"] as const;
 
@@ -421,9 +424,19 @@ export const progressPayments = pgTable("progress_payments", {
   paymentNumber: integer("payment_number").notNull(),
   date: date("date").notNull(),
   description: text("description").notNull(),
+  // Hakediş yönü: Müşteriye veya Taşeron/Tedarikçiye
+  paymentDirection: text("payment_direction").notNull().default("Müşteriye"),
+  // İlişkili sözleşme
+  contractId: varchar("contract_id"),
+  // Sözleşme türü (otomatik doldurulur)
+  contractType: text("contract_type"),
+  // Müşteri veya Taşeron/Tedarikçi
+  customerId: varchar("customer_id"),
+  subcontractorId: varchar("subcontractor_id"),
   workCompleted: text("work_completed"),
   transactionIds: jsonb("transaction_ids").default(sql`'[]'::jsonb`), // Seçilen gider transaction ID'leri
   amount: decimal("amount", { precision: 15, scale: 2 }).notNull(),
+  // Maliyet + Kar sözleşmeleri için kar oranı
   contractorFeeRate: decimal("contractor_fee_rate", { precision: 5, scale: 2 }).default("0"),
   grossAmount: decimal("gross_amount", { precision: 15, scale: 2 }),
   advanceDeductionRate: decimal("advance_deduction_rate", { precision: 5, scale: 2 }).default("0"),
@@ -433,6 +446,8 @@ export const progressPayments = pgTable("progress_payments", {
   status: text("status").notNull().default("Bekliyor"),
   dueDate: date("due_date"),
   notes: text("notes"),
+  // Onaylandığında oluşturulan işlem ID'si
+  linkedTransactionId: varchar("linked_transaction_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -443,6 +458,32 @@ export const insertProgressPaymentSchema = createInsertSchema(progressPayments).
 
 export type InsertProgressPayment = z.infer<typeof insertProgressPaymentSchema>;
 export type ProgressPayment = typeof progressPayments.$inferSelect;
+
+// Birim Fiyatlı Hakediş İş Kalemleri tablosu
+export const progressPaymentLineItems = pgTable("progress_payment_line_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  progressPaymentId: varchar("progress_payment_id").notNull(),
+  contractLineItemId: varchar("contract_line_item_id"), // Sözleşme iş kalemine referans
+  sequenceNo: integer("sequence_no").notNull(),
+  itemName: text("item_name").notNull(),
+  unit: text("unit").notNull(),
+  contractQuantity: decimal("contract_quantity", { precision: 15, scale: 3 }).notNull(), // Sözleşme miktarı
+  previousQuantity: decimal("previous_quantity", { precision: 15, scale: 3 }).default("0"), // Önceki hakedişlerdeki toplam miktar
+  currentQuantity: decimal("current_quantity", { precision: 15, scale: 3 }).notNull(), // Bu hakedişte yapılan miktar
+  cumulativeQuantity: decimal("cumulative_quantity", { precision: 15, scale: 3 }).notNull(), // Kümülatif toplam
+  unitPrice: decimal("unit_price", { precision: 15, scale: 2 }).notNull(),
+  currentTotal: decimal("current_total", { precision: 15, scale: 2 }).notNull(), // Bu hakedişin tutarı
+  cumulativeTotal: decimal("cumulative_total", { precision: 15, scale: 2 }).notNull(), // Kümülatif tutar
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertProgressPaymentLineItemSchema = createInsertSchema(progressPaymentLineItems).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertProgressPaymentLineItem = z.infer<typeof insertProgressPaymentLineItemSchema>;
+export type ProgressPaymentLineItem = typeof progressPaymentLineItems.$inferSelect;
 
 // Sözleşme durumları
 export const contractStatusEnum = ["Taslak", "Aktif", "Tamamlandı", "İptal"] as const;
@@ -467,6 +508,7 @@ export const contracts = pgTable("contracts", {
   advancePaymentRate: decimal("advance_payment_rate", { precision: 5, scale: 2 }).default("0"),
   advanceDeductionRate: decimal("advance_deduction_rate", { precision: 5, scale: 2 }).default("0"), // Avans kesinti oranı
   retentionRate: decimal("retention_rate", { precision: 5, scale: 2 }).default("0"), // Teminat kesinti oranı
+  profitMargin: decimal("profit_margin", { precision: 5, scale: 2 }).default("0"), // Maliyet + Kar için kar oranı (%)
   paymentMethod: text("payment_method"), // Ödeme yöntemi (Nakit, Havale/EFT, Çek, Kredi Kartı)
   description: text("description"),
   terms: text("terms"), // Sözleşme maddeleri
