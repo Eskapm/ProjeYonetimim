@@ -54,7 +54,10 @@ export const invoiceTypeEnum = ["Alış", "Satış"] as const;
 export const invoiceStatusEnum = ["Ödenmedi", "Kısmi Ödendi", "Ödendi"] as const;
 
 // Sözleşme tipleri
-export const contractTypeEnum = ["Anahtar Teslim", "Maliyet + Kar"] as const;
+export const contractTypeEnum = ["Anahtar Teslim", "Maliyet + Kar", "Birim Fiyatlı"] as const;
+
+// KDV oranları
+export const vatRateEnum = [0, 1, 10, 20] as const;
 
 // Hakediş durumları
 export const progressPaymentStatusEnum = ["Bekliyor", "Kısmi Ödendi", "Ödendi"] as const;
@@ -431,7 +434,7 @@ export const contracts = pgTable("contracts", {
   projectId: varchar("project_id").notNull(),
   contractNumber: text("contract_number"), // Sözleşme numarası
   title: text("title").notNull(),
-  contractType: text("contract_type"), // Anahtar Teslim, Maliyet + Kar
+  contractType: text("contract_type"), // Anahtar Teslim, Maliyet + Kar, Birim Fiyatlı
   totalAmount: decimal("total_amount", { precision: 15, scale: 2 }).notNull(),
   startDate: date("start_date"),
   endDate: date("end_date"),
@@ -442,12 +445,45 @@ export const contracts = pgTable("contracts", {
   description: text("description"),
   terms: text("terms"), // Sözleşme maddeleri
   notes: text("notes"),
+  // Birim Fiyatlı sözleşme için ek alanlar
+  isInvoiced: text("is_invoiced").default("false"), // İş Faturalı mı?
+  vatRate: integer("vat_rate").default(20), // KDV oranı (%)
+  subtotal: decimal("subtotal", { precision: 15, scale: 2 }).default("0"), // Alt toplam (KDV hariç)
+  vatAmount: decimal("vat_amount", { precision: 15, scale: 2 }).default("0"), // KDV tutarı
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertContractSchema = createInsertSchema(contracts).omit({
+// Sözleşme iş kalemleri (Birim Fiyatlı sözleşmeler için)
+export const contractLineItems = pgTable("contract_line_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  contractId: varchar("contract_id").notNull(),
+  sequenceNo: integer("sequence_no").notNull(), // Sıra No
+  itemName: text("item_name").notNull(), // İş Kalemi
+  unit: text("unit").notNull(), // Birim (m2, m3, adet, kg, vb.)
+  quantity: decimal("quantity", { precision: 15, scale: 3 }).notNull(), // Miktar
+  unitPrice: decimal("unit_price", { precision: 15, scale: 2 }).notNull(), // Birim Fiyat
+  total: decimal("total", { precision: 15, scale: 2 }).notNull(), // Tutar (miktar * birim fiyat)
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertContractLineItemSchema = createInsertSchema(contractLineItems).omit({
   id: true,
   createdAt: true,
+});
+
+export type InsertContractLineItem = z.infer<typeof insertContractLineItemSchema>;
+export type ContractLineItem = typeof contractLineItems.$inferSelect;
+
+const baseInsertContractSchema = createInsertSchema(contracts).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertContractSchema = baseInsertContractSchema.extend({
+  isInvoiced: z.string().optional().default("false"),
+  vatRate: z.number().optional().default(20),
+  subtotal: z.string().optional().default("0"),
+  vatAmount: z.string().optional().default("0"),
 });
 
 export type InsertContract = z.infer<typeof insertContractSchema>;

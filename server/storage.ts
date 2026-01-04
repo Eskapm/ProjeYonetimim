@@ -25,6 +25,8 @@ import {
   type InsertBudgetItem,
   type Contract,
   type InsertContract,
+  type ContractLineItem,
+  type InsertContractLineItem,
   type PaymentPlan,
   type InsertPaymentPlan,
   type Document,
@@ -41,6 +43,7 @@ import {
   tasks,
   budgetItems,
   contracts,
+  contractLineItems,
   paymentPlans,
   documents,
 } from "@shared/schema";
@@ -133,6 +136,13 @@ export interface IStorage {
   createContract(contract: InsertContract): Promise<Contract>;
   updateContract(id: string, contract: Partial<InsertContract>): Promise<Contract | undefined>;
   deleteContract(id: string): Promise<boolean>;
+
+  // Contract Line Item methods
+  getContractLineItems(contractId: string): Promise<ContractLineItem[]>;
+  createContractLineItem(item: InsertContractLineItem): Promise<ContractLineItem>;
+  updateContractLineItem(id: string, item: Partial<InsertContractLineItem>): Promise<ContractLineItem | undefined>;
+  deleteContractLineItem(id: string): Promise<boolean>;
+  deleteContractLineItemsByContract(contractId: string): Promise<boolean>;
 
   // Payment Plan methods
   getPaymentPlans(): Promise<PaymentPlan[]>;
@@ -463,8 +473,35 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteContract(id: string): Promise<boolean> {
+    // First delete all line items for this contract
+    await db.delete(contractLineItems).where(eq(contractLineItems.contractId, id));
     const result = await db.delete(contracts).where(eq(contracts.id, id));
     return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  // Contract Line Item methods
+  async getContractLineItems(contractId: string): Promise<ContractLineItem[]> {
+    return await db.select().from(contractLineItems).where(eq(contractLineItems.contractId, contractId));
+  }
+
+  async createContractLineItem(item: InsertContractLineItem): Promise<ContractLineItem> {
+    const [lineItem] = await db.insert(contractLineItems).values(item).returning();
+    return lineItem;
+  }
+
+  async updateContractLineItem(id: string, item: Partial<InsertContractLineItem>): Promise<ContractLineItem | undefined> {
+    const [updated] = await db.update(contractLineItems).set(item).where(eq(contractLineItems.id, id)).returning();
+    return updated;
+  }
+
+  async deleteContractLineItem(id: string): Promise<boolean> {
+    const result = await db.delete(contractLineItems).where(eq(contractLineItems.id, id));
+    return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  async deleteContractLineItemsByContract(contractId: string): Promise<boolean> {
+    const result = await db.delete(contractLineItems).where(eq(contractLineItems.contractId, contractId));
+    return true;
   }
 
   // Payment Plan methods

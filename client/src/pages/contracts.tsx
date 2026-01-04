@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +36,9 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Search, Edit, Trash2, FileText, Loader2 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Plus, Search, Edit, Trash2, FileText, Loader2, X } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -44,13 +46,29 @@ import {
   type InsertContract,
   type Contract,
   type Project,
+  type ContractLineItem,
   contractStatusEnum,
   contractTypeEnum,
+  vatRateEnum,
 } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+
+// Birim listesi
+const unitOptions = ["m²", "m³", "m", "adet", "kg", "ton", "lt", "takım", "set", "gün", "saat"];
+
+// İş kalemi tipi
+interface LineItem {
+  id?: string;
+  sequenceNo: number;
+  itemName: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  total: string;
+}
 
 export default function Contracts() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -60,6 +78,11 @@ export default function Contracts() {
   const [deleteContractId, setDeleteContractId] = useState<string | null>(null);
   const { toast } = useToast();
 
+  // Birim Fiyatlı sözleşme için state'ler
+  const [lineItems, setLineItems] = useState<LineItem[]>([]);
+  const [isInvoiced, setIsInvoiced] = useState(false);
+  const [vatRate, setVatRate] = useState<number>(20);
+
   const { data: contracts = [], isLoading: isLoadingContracts } = useQuery<Contract[]>({
     queryKey: ["/api/contracts"],
   });
@@ -67,6 +90,51 @@ export default function Contracts() {
   const { data: projects = [] } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
   });
+
+  // İş kalemleri hesaplamaları
+  const lineItemCalculations = useMemo(() => {
+    const subtotal = lineItems.reduce((sum, item) => sum + Number(item.total || 0), 0);
+    const vatAmount = isInvoiced ? subtotal * (vatRate / 100) : 0;
+    const grandTotal = subtotal + vatAmount;
+    return { subtotal, vatAmount, grandTotal };
+  }, [lineItems, isInvoiced, vatRate]);
+
+  // İş kalemi ekleme
+  const addLineItem = () => {
+    const newSequenceNo = lineItems.length > 0 
+      ? Math.max(...lineItems.map(i => i.sequenceNo)) + 1 
+      : 1;
+    setLineItems([...lineItems, {
+      sequenceNo: newSequenceNo,
+      itemName: "",
+      unit: "m²",
+      quantity: "",
+      unitPrice: "",
+      total: "0",
+    }]);
+  };
+
+  // İş kalemi silme
+  const removeLineItem = (index: number) => {
+    const newItems = lineItems.filter((_, i) => i !== index);
+    // Sıra numaralarını yeniden düzenle
+    setLineItems(newItems.map((item, i) => ({ ...item, sequenceNo: i + 1 })));
+  };
+
+  // İş kalemi güncelleme
+  const updateLineItem = (index: number, field: keyof LineItem, value: string) => {
+    const newItems = [...lineItems];
+    newItems[index] = { ...newItems[index], [field]: value };
+    
+    // Tutar otomatik hesaplama
+    if (field === "quantity" || field === "unitPrice") {
+      const quantity = field === "quantity" ? Number(value) : Number(newItems[index].quantity);
+      const unitPrice = field === "unitPrice" ? Number(value) : Number(newItems[index].unitPrice);
+      newItems[index].total = (quantity * unitPrice).toFixed(2);
+    }
+    
+    setLineItems(newItems);
+  };
 
   const form = useForm<InsertContract>({
     resolver: zodResolver(insertContractSchema),
@@ -190,10 +258,13 @@ export default function Contracts() {
       terms: "",
       notes: "",
     });
+    setLineItems([]);
+    setIsInvoiced(false);
+    setVatRate(20);
     setIsDialogOpen(true);
   };
 
-  const handleEditContract = (contract: Contract) => {
+  const handleEditContract = async (contract: Contract) => {
     setEditingContract(contract);
     form.reset({
       projectId: contract.projectId,
@@ -211,14 +282,111 @@ export default function Contracts() {
       terms: contract.terms || "",
       notes: contract.notes || "",
     });
+    
+    // Birim Fiyatlı ise iş kalemlerini yükle
+    if (contract.contractType === "Birim Fiyatlı") {
+      setIsInvoiced(contract.isInvoiced === "true");
+      setVatRate(contract.vatRate || 20);
+      
+      try {
+        const response = await fetch(`/api/contracts/${contract.id}/line-items`, {
+          credentials: 'include'
+        });
+        if (response.ok) {
+          const items: ContractLineItem[] = await response.json();
+          setLineItems(items.map(item => ({
+            id: item.id,
+            sequenceNo: item.sequenceNo,
+            itemName: item.itemName,
+            unit: item.unit,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            total: item.total,
+          })));
+        }
+      } catch (error) {
+        console.error("İş kalemleri yüklenirken hata:", error);
+      }
+    } else {
+      setLineItems([]);
+      setIsInvoiced(false);
+      setVatRate(20);
+    }
+    
     setIsDialogOpen(true);
   };
 
-  const onSubmit = (data: InsertContract) => {
-    if (editingContract) {
-      updateContractMutation.mutate({ id: editingContract.id, data });
-    } else {
-      createContractMutation.mutate(data);
+  const saveLineItems = async (contractId: string) => {
+    // Önce mevcut kalemleri sil
+    await apiRequest("DELETE", `/api/contracts/${contractId}/line-items`);
+    // Yeni kalemleri ekle
+    for (const item of lineItems) {
+      await apiRequest("POST", `/api/contracts/${contractId}/line-items`, {
+        sequenceNo: item.sequenceNo,
+        itemName: item.itemName,
+        unit: item.unit,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        total: item.total,
+      });
+    }
+  };
+
+  const onSubmit = async (data: InsertContract) => {
+    const contractType = form.watch("contractType");
+    
+    // Birim Fiyatlı sözleşme için tutarları ve KDV bilgilerini hesapla
+    if (contractType === "Birim Fiyatlı") {
+      data.subtotal = lineItemCalculations.subtotal.toFixed(2);
+      data.vatAmount = lineItemCalculations.vatAmount.toFixed(2);
+      data.totalAmount = lineItemCalculations.grandTotal.toFixed(2);
+      data.isInvoiced = isInvoiced ? "true" : "false";
+      data.vatRate = vatRate;
+    }
+    
+    try {
+      if (editingContract) {
+        const response = await apiRequest("PATCH", `/api/contracts/${editingContract.id}`, data);
+        const contract = await response.json();
+        
+        // Birim Fiyatlı ise iş kalemlerini kaydet
+        if (contractType === "Birim Fiyatlı") {
+          await saveLineItems(contract.id);
+        }
+        
+        queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
+        toast({
+          title: "Başarılı",
+          description: "Sözleşme başarıyla güncellendi",
+        });
+        setIsDialogOpen(false);
+        setEditingContract(null);
+        form.reset();
+        setLineItems([]);
+      } else {
+        const response = await apiRequest("POST", "/api/contracts", data);
+        const contract = await response.json();
+        
+        // Birim Fiyatlı ise iş kalemlerini kaydet
+        if (contractType === "Birim Fiyatlı") {
+          await saveLineItems(contract.id);
+        }
+        
+        queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
+        toast({
+          title: "Başarılı",
+          description: "Sözleşme başarıyla oluşturuldu",
+        });
+        setIsDialogOpen(false);
+        form.reset();
+        setLineItems([]);
+      }
+    } catch (error: any) {
+      toast({
+        title: "Hata",
+        description: error.message || "Sözleşme kaydedilirken bir hata oluştu",
+        variant: "destructive",
+      });
     }
   };
 
@@ -503,25 +671,182 @@ export default function Contracts() {
                   )}
                 />
 
-                <FormField
-                  control={form.control}
-                  name="totalAmount"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Sözleşme Bedeli (₺) *</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type="number"
-                          step="0.01"
-                          placeholder="0,00"
-                          data-testid="input-contract-amount"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                {form.watch("contractType") !== "Birim Fiyatlı" && (
+                  <FormField
+                    control={form.control}
+                    name="totalAmount"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Sözleşme Bedeli (₺) *</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="number"
+                            step="0.01"
+                            placeholder="0,00"
+                            data-testid="input-contract-amount"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+
+                {/* Birim Fiyatlı Sözleşme için İş Kalemleri Bölümü */}
+                {form.watch("contractType") === "Birim Fiyatlı" && (
+                  <div className="md:col-span-2 space-y-4 border rounded-lg p-4 bg-muted/30">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-semibold text-lg">İş Kalemleri</h3>
+                      <div className="flex items-center gap-4">
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            id="isInvoiced"
+                            checked={isInvoiced}
+                            onCheckedChange={setIsInvoiced}
+                            data-testid="switch-is-invoiced"
+                          />
+                          <Label htmlFor="isInvoiced">İş Faturalı</Label>
+                        </div>
+                        {isInvoiced && (
+                          <div className="flex items-center gap-2">
+                            <Label>KDV Oranı:</Label>
+                            <Select value={String(vatRate)} onValueChange={(v) => setVatRate(Number(v))}>
+                              <SelectTrigger className="w-24" data-testid="select-vat-rate">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {vatRateEnum.map((rate) => (
+                                  <SelectItem key={rate} value={String(rate)}>
+                                    %{rate}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border bg-background">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="w-16">Sıra No</TableHead>
+                            <TableHead>İş Kalemi</TableHead>
+                            <TableHead className="w-24">Birim</TableHead>
+                            <TableHead className="w-28">Miktar</TableHead>
+                            <TableHead className="w-32">Birim Fiyat (₺)</TableHead>
+                            <TableHead className="w-32">Tutar (₺)</TableHead>
+                            <TableHead className="w-12"></TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {lineItems.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={7} className="text-center text-muted-foreground py-4">
+                                Henüz iş kalemi eklenmedi
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            lineItems.map((item, index) => (
+                              <TableRow key={index}>
+                                <TableCell className="font-mono">{item.sequenceNo}</TableCell>
+                                <TableCell>
+                                  <Input
+                                    value={item.itemName}
+                                    onChange={(e) => updateLineItem(index, "itemName", e.target.value)}
+                                    placeholder="İş kalemi adı"
+                                    className="h-8"
+                                    data-testid={`input-line-item-name-${index}`}
+                                  />
+                                </TableCell>
+                                <TableCell>
+                                  <Select value={item.unit} onValueChange={(v) => updateLineItem(index, "unit", v)}>
+                                    <SelectTrigger className="h-8" data-testid={`select-line-item-unit-${index}`}>
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {unitOptions.map((unit) => (
+                                        <SelectItem key={unit} value={unit}>{unit}</SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </TableCell>
+                                <TableCell>
+                                  <Input
+                                    type="number"
+                                    step="0.001"
+                                    value={item.quantity}
+                                    onChange={(e) => updateLineItem(index, "quantity", e.target.value)}
+                                    placeholder="0"
+                                    className="h-8"
+                                    data-testid={`input-line-item-quantity-${index}`}
+                                  />
+                                </TableCell>
+                                <TableCell>
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    value={item.unitPrice}
+                                    onChange={(e) => updateLineItem(index, "unitPrice", e.target.value)}
+                                    placeholder="0,00"
+                                    className="h-8"
+                                    data-testid={`input-line-item-price-${index}`}
+                                  />
+                                </TableCell>
+                                <TableCell className="font-mono text-right">
+                                  {Number(item.total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                                </TableCell>
+                                <TableCell>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    onClick={() => removeLineItem(index)}
+                                    data-testid={`button-remove-line-item-${index}`}
+                                  >
+                                    <X className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+
+                    <Button type="button" variant="outline" size="sm" onClick={addLineItem} data-testid="button-add-line-item">
+                      <Plus className="h-4 w-4 mr-2" />
+                      İş Kalemi Ekle
+                    </Button>
+
+                    {/* Toplam Hesaplama */}
+                    <div className="flex flex-col items-end gap-2 pt-4 border-t">
+                      <div className="flex items-center gap-4 text-sm">
+                        <span className="text-muted-foreground">Toplam Tutar:</span>
+                        <span className="font-mono font-semibold w-32 text-right">
+                          {lineItemCalculations.subtotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        </span>
+                      </div>
+                      {isInvoiced && (
+                        <div className="flex items-center gap-4 text-sm">
+                          <span className="text-muted-foreground">KDV (%{vatRate}):</span>
+                          <span className="font-mono font-semibold w-32 text-right">
+                            {lineItemCalculations.vatAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-4 text-lg font-bold">
+                        <span>{isInvoiced ? "KDV Dahil Toplam:" : "Genel Toplam:"}</span>
+                        <span className="font-mono w-32 text-right text-primary">
+                          {lineItemCalculations.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <FormField
                   control={form.control}

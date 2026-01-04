@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
+import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
 import { ZodError } from "zod";
 
 // Authentication middleware - Giriş yapmayan kullanıcıları engeller
@@ -684,6 +684,69 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.sendStatus(204);
     } catch (error) {
       res.status(500).send("Sözleşme silinirken hata oluştu");
+    }
+  });
+
+  // Contract Line Item routes
+  app.get("/api/contracts/:contractId/line-items", requireAuth, async (req, res) => {
+    try {
+      const items = await storage.getContractLineItems(req.params.contractId);
+      res.json(items);
+    } catch (error) {
+      res.status(500).send("İş kalemleri yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/contracts/:contractId/line-items", requireAuth, async (req, res) => {
+    try {
+      const validatedData = insertContractLineItemSchema.parse({
+        ...req.body,
+        contractId: req.params.contractId
+      });
+      const item = await storage.createContractLineItem(validatedData);
+      res.status(201).json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("İş kalemi oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/contract-line-items/:id", requireAuth, async (req, res) => {
+    try {
+      const validatedData = insertContractLineItemSchema.partial().parse(req.body);
+      const item = await storage.updateContractLineItem(req.params.id, validatedData);
+      if (!item) {
+        return res.status(404).send("İş kalemi bulunamadı");
+      }
+      res.json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("İş kalemi güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/contract-line-items/:id", requireAuth, async (req, res) => {
+    try {
+      const success = await storage.deleteContractLineItem(req.params.id);
+      if (!success) {
+        return res.status(404).send("İş kalemi bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("İş kalemi silinirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/contracts/:contractId/line-items", requireAuth, async (req, res) => {
+    try {
+      await storage.deleteContractLineItemsByContract(req.params.contractId);
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("İş kalemleri silinirken hata oluştu");
     }
   });
 
