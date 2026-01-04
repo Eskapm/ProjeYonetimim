@@ -99,6 +99,7 @@ export interface IStorage {
   getTimesheets(): Promise<Timesheet[]>;
   getTimesheet(id: string): Promise<Timesheet | undefined>;
   getTimesheetWorkerCount(projectId: string, date: string): Promise<number>;
+  getTimesheetTotalHours(projectId: string, date: string): Promise<string>;
   createTimesheet(timesheet: InsertTimesheet): Promise<Timesheet>;
   updateTimesheet(id: string, timesheet: Partial<InsertTimesheet>): Promise<Timesheet | undefined>;
   deleteTimesheet(id: string): Promise<boolean>;
@@ -340,6 +341,14 @@ export class DatabaseStorage implements IStorage {
       .from(timesheets)
       .where(and(eq(timesheets.projectId, projectId), eq(timesheets.date, date)));
     return Number(result[0]?.total || 0);
+  }
+
+  async getTimesheetTotalHours(projectId: string, date: string): Promise<string> {
+    const result = await db
+      .select({ total: sum(timesheets.hours) })
+      .from(timesheets)
+      .where(and(eq(timesheets.projectId, projectId), eq(timesheets.date, date)));
+    return result[0]?.total || "0";
   }
 
   async createTimesheet(timesheet: InsertTimesheet): Promise<Timesheet> {

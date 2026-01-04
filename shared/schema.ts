@@ -382,6 +382,7 @@ export const siteDiary = pgTable("site_diary", {
   workDone: text("work_done").notNull(),
   materialsUsed: text("materials_used"),
   totalWorkers: integer("total_workers"),
+  totalHours: decimal("total_hours", { precision: 10, scale: 2 }), // Toplam adam-saat (puantajdan otomatik hesaplanır)
   issues: text("issues"),
   notes: text("notes"),
   photos: text("photos").array(), // Yapılan işlerin fotoğrafları (URL'ler)

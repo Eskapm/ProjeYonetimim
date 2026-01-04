@@ -247,17 +247,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const validatedData = insertSiteDiarySchema.parse(req.body);
       
+      // Normalize date to YYYY-MM-DD format for consistent duplicate checking
+      const normalizedDate = typeof validatedData.date === 'string' 
+        ? validatedData.date.split("T")[0] 
+        : new Date(validatedData.date).toISOString().slice(0, 10);
+      
       // Check for duplicate entry (same project and date)
       const existingEntry = await storage.getSiteDiaryByProjectAndDate(
         validatedData.projectId,
-        validatedData.date
+        normalizedDate
       );
       
       if (existingEntry) {
         return res.status(409).send("Bu proje için bu tarihte zaten bir şantiye defteri kaydı bulunmaktadır. Her proje için günde yalnızca bir şantiye defteri oluşturulabilir.");
       }
       
-      const entry = await storage.createSiteDiaryEntry(validatedData);
+      // Store with normalized date
+      const entry = await storage.createSiteDiaryEntry({
+        ...validatedData,
+        date: normalizedDate
+      });
       res.status(201).json(entry);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -305,10 +314,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Helper function to normalize date to YYYY-MM-DD format (handles both string and Date objects)
+  function normalizeDate(date: string | Date): string {
+    if (typeof date === 'string') {
+      return date.split("T")[0];
+    }
+    return date.toISOString().slice(0, 10);
+  }
+
+  // Helper function to update site diary when timesheet changes
+  async function updateSiteDiaryFromTimesheets(projectId: string, date: string | Date) {
+    try {
+      const normalizedDate = normalizeDate(date);
+      
+      const siteDiaryEntry = await storage.getSiteDiaryByProjectAndDate(projectId, normalizedDate);
+      if (siteDiaryEntry) {
+        const totalWorkers = await storage.getTimesheetWorkerCount(projectId, normalizedDate);
+        const totalHours = await storage.getTimesheetTotalHours(projectId, normalizedDate);
+        await storage.updateSiteDiaryEntry(siteDiaryEntry.id, { 
+          totalWorkers: totalWorkers || 0, 
+          totalHours: totalHours || "0" 
+        });
+      }
+    } catch (error) {
+      console.error("Şantiye defteri güncellenirken hata:", error);
+    }
+  }
+
   app.post("/api/timesheets", requireAuth, async (req, res) => {
     try {
       const validatedData = insertTimesheetSchema.parse(req.body);
       const timesheet = await storage.createTimesheet(validatedData);
+      
+      // Auto-update site diary with new worker count
+      await updateSiteDiaryFromTimesheets(validatedData.projectId, validatedData.date);
+      
       res.status(201).json(timesheet);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -320,11 +360,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/timesheets/:id", requireAuth, async (req, res) => {
     try {
+      // Get original timesheet to know old project/date
+      const originalTimesheet = await storage.getTimesheet(req.params.id);
+      
       const validatedData = insertTimesheetSchema.partial().parse(req.body);
       const timesheet = await storage.updateTimesheet(req.params.id, validatedData);
       if (!timesheet) {
         return res.status(404).send("Puantaj kaydı bulunamadı");
       }
+      
+      // Auto-update site diary with new worker count
+      await updateSiteDiaryFromTimesheets(timesheet.projectId, timesheet.date);
+      
+      // If project or date changed, also update old project/date's site diary
+      if (originalTimesheet && 
+          (originalTimesheet.projectId !== timesheet.projectId || originalTimesheet.date !== timesheet.date)) {
+        await updateSiteDiaryFromTimesheets(originalTimesheet.projectId, originalTimesheet.date);
+      }
+      
       res.json(timesheet);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -336,10 +389,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/timesheets/:id", requireAuth, async (req, res) => {
     try {
+      // Get timesheet before deleting to know project/date
+      const timesheet = await storage.getTimesheet(req.params.id);
+      
       const success = await storage.deleteTimesheet(req.params.id);
       if (!success) {
         return res.status(404).send("Puantaj kaydı bulunamadı");
       }
+      
+      // Auto-update site diary after deletion
+      if (timesheet) {
+        await updateSiteDiaryFromTimesheets(timesheet.projectId, timesheet.date);
+      }
+      
       res.sendStatus(204);
     } catch (error) {
       res.status(500).send("Puantaj kaydı silinirken hata oluştu");
