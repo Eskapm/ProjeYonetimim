@@ -36,7 +36,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Search, Calendar as CalendarIcon, Loader2, Edit2, Trash2, FileText, TrendingUp, TrendingDown, Eye } from "lucide-react";
+import { Plus, Search, Calendar as CalendarIcon, Loader2, Edit2, Trash2, FileText, TrendingUp, TrendingDown, Eye, CheckCircle, Users, Building2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { 
@@ -45,7 +45,10 @@ import {
   type InsertProgressPayment, 
   type ProgressPayment, 
   type Project,
-  type Transaction
+  type Transaction,
+  type Contract,
+  type Customer,
+  type Subcontractor
 } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -99,6 +102,21 @@ export default function Hakedis() {
     queryKey: ["/api/transactions"],
   });
 
+  // Fetch contracts
+  const { data: contracts = [] } = useQuery<Contract[]>({
+    queryKey: ["/api/contracts"],
+  });
+
+  // Fetch customers
+  const { data: customers = [] } = useQuery<Customer[]>({
+    queryKey: ["/api/customers"],
+  });
+
+  // Fetch subcontractors
+  const { data: subcontractors = [] } = useQuery<Subcontractor[]>({
+    queryKey: ["/api/subcontractors"],
+  });
+
   // Create form
   const form = useForm<InsertProgressPayment>({
     resolver: zodResolver(insertProgressPaymentSchema),
@@ -111,6 +129,10 @@ export default function Hakedis() {
       receivedAmount: "0",
       status: "Bekliyor",
       transactionIds: [],
+      paymentDirection: "Müşteriye",
+      contractId: null,
+      customerId: null,
+      subcontractorId: null,
     },
   });
 
@@ -274,6 +296,33 @@ export default function Hakedis() {
     },
   });
 
+  // Approve payment mutation (creates linked transaction)
+  const approvePaymentMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await apiRequest("POST", `/api/progress-payments/${id}/approve`);
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || "Hakediş onaylanamadı");
+      }
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/progress-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
+      toast({
+        title: "Başarılı",
+        description: `Hakediş onaylandı ve ${data.payment?.paymentDirection === "Müşteriye" ? "gelir" : "gider"} işlemi oluşturuldu`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Hata",
+        description: error.message || "Hakediş onaylanırken bir hata oluştu",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Filter payments
   const filteredPayments = useMemo(() => {
     return payments.filter((payment) => {
@@ -341,6 +390,10 @@ export default function Hakedis() {
       transactionIds: [],
       contractorFeeRate: contractorFeeRate,
       advanceDeductionRate: advanceDeductionRate,
+      paymentDirection: "Müşteriye",
+      contractId: null,
+      customerId: project?.customerId || null,
+      subcontractorId: null,
     });
     setSelectedTransactionIds([]);
     setEditingPayment(null);
@@ -365,6 +418,10 @@ export default function Hakedis() {
       advanceDeductionRate: payment.advanceDeductionRate as string,
       advanceDeduction: payment.advanceDeduction as string,
       netPayment: payment.netPayment as string,
+      paymentDirection: payment.paymentDirection || "Müşteriye",
+      contractId: payment.contractId || null,
+      customerId: payment.customerId || null,
+      subcontractorId: payment.subcontractorId || null,
     });
     setIsDialogOpen(true);
   };
@@ -380,6 +437,16 @@ export default function Hakedis() {
   };
 
   const onSubmit = (data: InsertProgressPayment) => {
+    // Yön bazlı validation
+    if (data.paymentDirection === "Taşeron/Tedarikçiye" && !data.subcontractorId) {
+      toast({
+        title: "Uyarı",
+        description: "Taşeron/Tedarikçiye hakediş için taşeron/tedarikçi seçmelisiniz",
+        variant: "destructive",
+      });
+      return;
+    }
+    
     const submitData = {
       ...data,
       transactionIds: selectedTransactionIds,
@@ -548,6 +615,7 @@ export default function Hakedis() {
                   <TableRow>
                     <TableHead>Hakediş No</TableHead>
                     <TableHead>Proje</TableHead>
+                    <TableHead>Yön</TableHead>
                     <TableHead>Tarih</TableHead>
                     <TableHead className="text-right w-[200px] min-w-[200px]">Tutar</TableHead>
                     <TableHead className="text-right">Müt. %</TableHead>
@@ -578,6 +646,14 @@ export default function Hakedis() {
                         <TableCell>
                           <Badge variant="outline">
                             {project?.name || "Bilinmiyor"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge 
+                            variant={payment.paymentDirection === "Müşteriye" ? "default" : "secondary"}
+                            className={payment.paymentDirection === "Müşteriye" ? "bg-green-600" : "bg-orange-600"}
+                          >
+                            {payment.paymentDirection === "Müşteriye" ? "Müşteriye" : "Taşerona"}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-sm whitespace-nowrap">
@@ -619,6 +695,23 @@ export default function Hakedis() {
                         </TableCell>
                         <TableCell className="text-right no-print">
                           <div className="flex items-center justify-end gap-2">
+                            {!payment.linkedTransactionId && payment.status !== "Ödendi" && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => approvePaymentMutation.mutate(payment.id)}
+                                disabled={approvePaymentMutation.isPending}
+                                data-testid={`button-approve-${payment.id}`}
+                                title="Onayla ve işlem oluştur"
+                                className="text-green-600 hover:text-green-700"
+                              >
+                                {approvePaymentMutation.isPending ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <CheckCircle className="h-4 w-4" />
+                                )}
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"
@@ -722,6 +815,163 @@ export default function Hakedis() {
                     </FormItem>
                   )}
                 />
+
+                {/* Payment Direction */}
+                <FormField
+                  control={form.control}
+                  name="paymentDirection"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Hakediş Yönü *</FormLabel>
+                      <Select 
+                        onValueChange={(value) => {
+                          field.onChange(value);
+                          // Yön değiştiğinde ilgili tarafı temizle
+                          if (value === "Müşteriye") {
+                            form.setValue("subcontractorId", null);
+                          } else {
+                            form.setValue("customerId", null);
+                          }
+                        }} 
+                        value={field.value || "Müşteriye"}
+                      >
+                        <FormControl>
+                          <SelectTrigger data-testid="select-payment-direction">
+                            <SelectValue placeholder="Hakediş yönü seçin" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="Müşteriye">
+                            <div className="flex items-center gap-2">
+                              <Users className="h-4 w-4 text-green-600" />
+                              <span>Müşteriye (Gelir)</span>
+                            </div>
+                          </SelectItem>
+                          <SelectItem value="Taşeron/Tedarikçiye">
+                            <div className="flex items-center gap-2">
+                              <Building2 className="h-4 w-4 text-orange-600" />
+                              <span>Taşeron/Tedarikçiye (Gider)</span>
+                            </div>
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        {form.watch("paymentDirection") === "Müşteriye" 
+                          ? "Onaylandığında gelir işlemi oluşturulur" 
+                          : "Onaylandığında gider işlemi oluşturulur"}
+                      </p>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                {/* Contract Selection */}
+                <FormField
+                  control={form.control}
+                  name="contractId"
+                  render={({ field }) => {
+                    const projectId = form.watch("projectId");
+                    const projectContracts = contracts.filter(c => c.projectId === projectId);
+                    return (
+                      <FormItem>
+                        <FormLabel>Sözleşme</FormLabel>
+                        <Select 
+                          onValueChange={(value) => {
+                            field.onChange(value === "none" ? null : value);
+                            // Sözleşmeden otomatik değer çek
+                            if (value && value !== "none") {
+                              const contract = contracts.find(c => c.id === value);
+                              if (contract) {
+                                form.setValue("contractorFeeRate", contract.profitMargin || "0");
+                                form.setValue("advanceDeductionRate", contract.advanceDeductionRate || "0");
+                              }
+                            }
+                          }} 
+                          value={field.value || "none"}
+                        >
+                          <FormControl>
+                            <SelectTrigger data-testid="select-contract">
+                              <SelectValue placeholder="Sözleşme seçin (opsiyonel)" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">Sözleşme seçilmedi</SelectItem>
+                            {projectContracts.map((contract) => (
+                              <SelectItem key={contract.id} value={contract.id}>
+                                {contract.contractNumber} - {contract.contractType}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    );
+                  }}
+                />
+
+                {/* Customer - only for Müşteriye direction */}
+                {form.watch("paymentDirection") === "Müşteriye" && (
+                  <FormField
+                    control={form.control}
+                    name="customerId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Müşteri</FormLabel>
+                        <Select 
+                          onValueChange={(value) => field.onChange(value === "none" ? null : value)} 
+                          value={field.value || "none"}
+                        >
+                          <FormControl>
+                            <SelectTrigger data-testid="select-customer">
+                              <SelectValue placeholder="Müşteri seçin" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">Müşteri seçilmedi</SelectItem>
+                            {customers.map((customer) => (
+                              <SelectItem key={customer.id} value={customer.id}>
+                                {customer.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+
+                {/* Subcontractor - only for Taşeron/Tedarikçiye direction */}
+                {form.watch("paymentDirection") === "Taşeron/Tedarikçiye" && (
+                  <FormField
+                    control={form.control}
+                    name="subcontractorId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Taşeron/Tedarikçi *</FormLabel>
+                        <Select 
+                          onValueChange={(value) => field.onChange(value === "none" ? null : value)} 
+                          value={field.value || "none"}
+                        >
+                          <FormControl>
+                            <SelectTrigger data-testid="select-subcontractor">
+                              <SelectValue placeholder="Taşeron/Tedarikçi seçin" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">Taşeron seçilmedi</SelectItem>
+                            {subcontractors.map((sub) => (
+                              <SelectItem key={sub.id} value={sub.id}>
+                                {sub.name} ({sub.type || "Taşeron"})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
                 {/* Payment Number */}
                 <FormField

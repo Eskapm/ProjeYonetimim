@@ -813,8 +813,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).send("Proje bulunamadı");
       }
 
-      const netPayment = parseFloat(payment.netPayment || payment.amount);
       const paymentDirection = payment.paymentDirection || "Müşteriye";
+      
+      // Yöne göre zorunlu alan kontrolleri
+      if (paymentDirection === "Müşteriye") {
+        // Müşteri için customerId zorunlu değil, projeden alınabilir
+        const customerId = payment.customerId || project.customerId;
+        if (!customerId) {
+          return res.status(400).send("Müşteriye hakediş için müşteri seçilmeli veya proje müşterisi tanımlı olmalıdır");
+        }
+      } else {
+        // Taşeron/Tedarikçi için subcontractorId zorunlu
+        if (!payment.subcontractorId) {
+          return res.status(400).send("Taşeron/Tedarikçiye hakediş için taşeron/tedarikçi seçilmelidir");
+        }
+      }
+
+      // Sözleşme seçilmişse proje eşleşmesini kontrol et
+      if (payment.contractId) {
+        const contract = await storage.getContract(payment.contractId);
+        if (!contract) {
+          return res.status(400).send("Seçilen sözleşme bulunamadı");
+        }
+        if (contract.projectId !== payment.projectId) {
+          return res.status(400).send("Seçilen sözleşme bu projeye ait değil");
+        }
+      }
+
+      const netPayment = parseFloat(payment.netPayment || payment.amount);
       
       let transactionData: any;
 
