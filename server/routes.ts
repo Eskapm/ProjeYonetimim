@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
+import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
 import { ZodError } from "zod";
 
 // Authentication middleware - Giriş yapmayan kullanıcıları engeller
@@ -906,6 +906,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Hakediş iş kalemlerini sil
+      await storage.deleteProgressPaymentLineItemsByPayment(req.params.id);
+      
       const success = await storage.deleteProgressPayment(req.params.id);
       if (!success) {
         return res.status(404).send("Hakediş bulunamadı");
@@ -913,6 +916,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.sendStatus(204);
     } catch (error) {
       res.status(500).send("Hakediş silinirken hata oluştu");
+    }
+  });
+
+  // Progress Payment Line Items routes (Birim Fiyatlı hakediş kalemleri)
+  app.get("/api/progress-payments/:paymentId/line-items", requireAuth, async (req, res) => {
+    try {
+      const items = await storage.getProgressPaymentLineItems(req.params.paymentId);
+      res.json(items);
+    } catch (error) {
+      res.status(500).send("Hakediş iş kalemleri yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/progress-payments/:paymentId/line-items", requireAuth, async (req, res) => {
+    try {
+      const validatedData = insertProgressPaymentLineItemSchema.parse({
+        ...req.body,
+        progressPaymentId: req.params.paymentId
+      });
+      const item = await storage.createProgressPaymentLineItem(validatedData);
+      res.status(201).json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("Hakediş iş kalemi oluşturulurken hata oluştu");
+    }
+  });
+
+  app.post("/api/progress-payments/:paymentId/line-items/bulk", requireAuth, async (req, res) => {
+    try {
+      const { items } = req.body;
+      if (!Array.isArray(items)) {
+        return res.status(400).send("İş kalemleri dizisi gerekli");
+      }
+      
+      const createdItems = [];
+      for (const item of items) {
+        const validatedData = insertProgressPaymentLineItemSchema.parse({
+          ...item,
+          progressPaymentId: req.params.paymentId
+        });
+        const created = await storage.createProgressPaymentLineItem(validatedData);
+        createdItems.push(created);
+      }
+      
+      res.status(201).json(createdItems);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("Hakediş iş kalemleri oluşturulurken hata oluştu");
+    }
+  });
+
+  app.delete("/api/progress-payments/:paymentId/line-items", requireAuth, async (req, res) => {
+    try {
+      await storage.deleteProgressPaymentLineItemsByPayment(req.params.paymentId);
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Hakediş iş kalemleri silinirken hata oluştu");
     }
   });
 

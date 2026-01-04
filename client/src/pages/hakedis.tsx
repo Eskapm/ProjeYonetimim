@@ -48,7 +48,8 @@ import {
   type Transaction,
   type Contract,
   type Customer,
-  type Subcontractor
+  type Subcontractor,
+  type ContractLineItem
 } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -79,6 +80,16 @@ export default function Hakedis() {
   const [deletePaymentId, setDeletePaymentId] = useState<string | null>(null);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<string[]>([]);
   const [viewingPaymentDetail, setViewingPaymentDetail] = useState<ProgressPayment | null>(null);
+  // Birim fiyatlı sözleşme için iş kalemleri miktarları
+  const [lineItemQuantities, setLineItemQuantities] = useState<Record<string, string>>({});
+  // Yeni iş kalemi ekleme dialog'u
+  const [isAddLineItemDialogOpen, setIsAddLineItemDialogOpen] = useState(false);
+  const [newLineItem, setNewLineItem] = useState({
+    itemName: "",
+    unit: "",
+    unitPrice: "",
+    quantity: ""
+  });
   const { toast} = useToast();
   const { activeProjectId, activeProject } = useProjectContext();
 
@@ -117,7 +128,7 @@ export default function Hakedis() {
     queryKey: ["/api/subcontractors"],
   });
 
-  // Create form
+  // Create form first (needed for watchedContractId)
   const form = useForm<InsertProgressPayment>({
     resolver: zodResolver(insertProgressPaymentSchema),
     defaultValues: {
@@ -135,6 +146,83 @@ export default function Hakedis() {
       subcontractorId: null,
     },
   });
+
+  // Watch contract ID for line items
+  const watchedContractIdForItems = form.watch("contractId");
+  const selectedContract = contracts.find(c => c.id === watchedContractIdForItems);
+  const isUnitPriceContract = selectedContract?.contractType === "Birim Fiyatlı";
+
+  // Fetch contract line items for unit price contracts
+  const { data: contractLineItems = [] } = useQuery<ContractLineItem[]>({
+    queryKey: ["/api/contracts", watchedContractIdForItems, "line-items"],
+    queryFn: async () => {
+      if (!watchedContractIdForItems) return [];
+      const response = await fetch(`/api/contracts/${watchedContractIdForItems}/line-items`, {
+        credentials: "include"
+      });
+      if (!response.ok) return [];
+      return response.json();
+    },
+    enabled: !!watchedContractIdForItems && isUnitPriceContract,
+  });
+
+  // Fetch previous quantities for cumulative calculation
+  const { data: previousQuantities = {} } = useQuery<Record<string, string>>({
+    queryKey: ["/api/progress-payments/previous-quantities", watchedContractIdForItems],
+    queryFn: async () => {
+      if (!watchedContractIdForItems) return {};
+      const response = await fetch(`/api/progress-payments/previous-quantities/${watchedContractIdForItems}`, {
+        credentials: "include"
+      });
+      if (!response.ok) return {};
+      return response.json();
+    },
+    enabled: !!watchedContractIdForItems && isUnitPriceContract,
+  });
+
+  // Initialize line item quantities when contract line items load
+  // Sadece yeni kayıt oluşturulurken çalış (düzenleme modunda değilse)
+  useEffect(() => {
+    if (contractLineItems.length > 0 && isUnitPriceContract && !editingPayment) {
+      const initialQuantities: Record<string, string> = {};
+      contractLineItems.forEach(item => {
+        initialQuantities[item.id] = "0";
+      });
+      setLineItemQuantities(initialQuantities);
+    }
+  }, [contractLineItems, isUnitPriceContract, editingPayment]);
+
+  // Calculate total for unit price contract
+  const unitPriceTotal = useMemo(() => {
+    if (!isUnitPriceContract) return 0;
+    let total = 0;
+    
+    // Add contract line items
+    contractLineItems.forEach(item => {
+      const qty = parseFloat(lineItemQuantities[item.id] || "0");
+      const unitPrice = parseFloat(item.unitPrice);
+      total += qty * unitPrice;
+    });
+    
+    // Add custom line items
+    Object.keys(lineItemQuantities).forEach(key => {
+      if (key.startsWith("new_")) {
+        const qty = parseFloat(lineItemQuantities[key] || "0");
+        const priceKey = key.replace("new_", "newPrice_");
+        const unitPrice = parseFloat(lineItemQuantities[priceKey] || "0");
+        total += qty * unitPrice;
+      }
+    });
+    
+    return total;
+  }, [lineItemQuantities, contractLineItems, isUnitPriceContract]);
+
+  // Update form amount when unit price total changes
+  useEffect(() => {
+    if (isUnitPriceContract) {
+      form.setValue("amount", unitPriceTotal.toFixed(2));
+    }
+  }, [unitPriceTotal, isUnitPriceContract, form]);
 
   // Filter all transactions (income and expense) for selected project
   // Sadece hakedişe dahil edilmemiş veya şu an düzenlenen hakedişe ait transaction'ları göster
@@ -237,7 +325,7 @@ export default function Hakedis() {
   // Watch contractId for auto-fill when contract changes
   const watchedContractId = form.watch("contractId");
   
-  // Auto-fill rates from contract when contract is selected
+  // Auto-fill rates from contract when contract is selected and reset line items
   useEffect(() => {
     if (watchedContractId && isDialogOpen) {
       const contract = contracts.find(c => c.id === watchedContractId);
@@ -251,9 +339,15 @@ export default function Hakedis() {
         }
         const advanceRate = contract.advanceDeductionRate ? String(contract.advanceDeductionRate) : "0";
         form.setValue("advanceDeductionRate", advanceRate);
+        
+        // Sözleşme değiştiğinde custom line items'ı temizle
+        // Düzenleme modunda aynı sözleşme ise sıfırlama yapma (handleEditPayment'ta zaten yükleniyor)
+        if (!editingPayment || editingPayment.contractId !== watchedContractId) {
+          setLineItemQuantities({});
+        }
       }
     }
-  }, [watchedContractId, contracts, isDialogOpen, form]);
+  }, [watchedContractId, contracts, isDialogOpen, form, editingPayment]);
 
   // Auto-set advance deduction rate to 0 if no remaining advance
   useEffect(() => {
@@ -452,10 +546,45 @@ export default function Hakedis() {
     setIsDialogOpen(true);
   };
 
-  const handleEditPayment = (payment: ProgressPayment) => {
+  const handleEditPayment = async (payment: ProgressPayment) => {
     setEditingPayment(payment);
     const txIds = (payment.transactionIds as string[]) || [];
     setSelectedTransactionIds(txIds);
+    
+    // Birim fiyatlı sözleşme için mevcut iş kalemlerini yükle
+    // Not: payment.contractType doğrudan ProgressPayment'ta yok, sözleşmeden kontrol et
+    const paymentContract = contracts.find(c => c.id === payment.contractId);
+    if (paymentContract?.contractType === "Birim Fiyatlı" && payment.contractId) {
+      try {
+        const response = await fetch(`/api/progress-payments/${payment.id}/line-items`, {
+          credentials: "include"
+        });
+        if (response.ok) {
+          const existingLineItems = await response.json();
+          const quantities: Record<string, string> = {};
+          existingLineItems.forEach((item: any) => {
+            if (item.contractLineItemId) {
+              // Sözleşme iş kalemi
+              quantities[item.contractLineItemId] = item.currentQuantity || "0";
+            } else {
+              // Sözleşme dışı kalem
+              const newIndex = item.id || Date.now().toString();
+              quantities[`newName_${newIndex}`] = item.itemName;
+              quantities[`newUnit_${newIndex}`] = item.unit;
+              quantities[`newPrice_${newIndex}`] = item.unitPrice;
+              quantities[`new_${newIndex}`] = item.currentQuantity || "0";
+            }
+          });
+          setLineItemQuantities(quantities);
+        }
+      } catch (error) {
+        console.error("Error loading line items:", error);
+        setLineItemQuantities({});
+      }
+    } else {
+      setLineItemQuantities({});
+    }
+    
     form.reset({
       projectId: payment.projectId,
       paymentNumber: payment.paymentNumber,
@@ -488,7 +617,7 @@ export default function Hakedis() {
     }
   };
 
-  const onSubmit = (data: InsertProgressPayment) => {
+  const onSubmit = async (data: InsertProgressPayment) => {
     // Yön bazlı validation
     if (data.paymentDirection === "Taşeron/Tedarikçiye" && !data.subcontractorId) {
       toast({
@@ -499,16 +628,176 @@ export default function Hakedis() {
       return;
     }
     
+    // Birim fiyatlı sözleşme için iş kalemlerini hazırla
+    const lineItemsToSave: Array<{
+      contractLineItemId?: string;
+      sequenceNo: number;
+      itemName: string;
+      unit: string;
+      contractQuantity: string;
+      previousQuantity: string;
+      currentQuantity: string;
+      cumulativeQuantity: string;
+      unitPrice: string;
+      currentTotal: string;
+      cumulativeTotal: string;
+      isOutOfContract?: boolean;
+    }> = [];
+    
+    if (isUnitPriceContract) {
+      let seqNo = 1;
+      
+      // Sözleşme iş kalemlerinden sıfır olmayan miktarları ekle
+      contractLineItems.forEach(item => {
+        const currentQty = parseFloat(lineItemQuantities[item.id] || "0");
+        if (currentQty > 0) {
+          const previousQty = parseFloat(previousQuantities[item.id] || "0");
+          const cumulativeQty = previousQty + currentQty;
+          const unitPrice = parseFloat(item.unitPrice);
+          
+          lineItemsToSave.push({
+            contractLineItemId: item.id,
+            sequenceNo: seqNo++,
+            itemName: item.itemName,
+            unit: item.unit,
+            contractQuantity: item.quantity,
+            previousQuantity: previousQty.toString(),
+            currentQuantity: currentQty.toString(),
+            cumulativeQuantity: cumulativeQty.toString(),
+            unitPrice: item.unitPrice,
+            currentTotal: (currentQty * unitPrice).toFixed(2),
+            cumulativeTotal: (cumulativeQty * unitPrice).toFixed(2),
+          });
+        }
+      });
+      
+      // Sözleşme dışı iş kalemlerini ekle
+      const newItemKeys = Object.keys(lineItemQuantities).filter(key => key.startsWith("newName_"));
+      for (const nameKey of newItemKeys) {
+        const itemIndex = nameKey.replace("newName_", "");
+        const qty = parseFloat(lineItemQuantities[`new_${itemIndex}`] || "0");
+        
+        if (qty > 0) {
+          const itemName = lineItemQuantities[nameKey] || "";
+          const unit = lineItemQuantities[`newUnit_${itemIndex}`] || "";
+          const unitPrice = parseFloat(lineItemQuantities[`newPrice_${itemIndex}`] || "0");
+          
+          lineItemsToSave.push({
+            sequenceNo: seqNo++,
+            itemName,
+            unit,
+            contractQuantity: "0", // Sözleşme dışı
+            previousQuantity: "0",
+            currentQuantity: qty.toString(),
+            cumulativeQuantity: qty.toString(),
+            unitPrice: unitPrice.toString(),
+            currentTotal: (qty * unitPrice).toFixed(2),
+            cumulativeTotal: (qty * unitPrice).toFixed(2),
+            isOutOfContract: true,
+          });
+        }
+      }
+    }
+    
     const submitData = {
       ...data,
-      transactionIds: selectedTransactionIds,
+      transactionIds: isUnitPriceContract ? [] : selectedTransactionIds,
+      contractType: selectedContract?.contractType,
     };
     
-    if (editingPayment) {
-      updatePaymentMutation.mutate({ id: editingPayment.id, data: submitData });
-    } else {
-      createPaymentMutation.mutate(submitData);
+    try {
+      if (editingPayment) {
+        await updatePaymentMutation.mutateAsync({ id: editingPayment.id, data: submitData });
+        // Birim fiyatlı için iş kalemlerini kaydet (boş liste bile olsa eski kalemleri silmek için)
+        if (isUnitPriceContract) {
+          await saveLineItems(editingPayment.id, lineItemsToSave);
+        }
+      } else {
+        const response = await createPaymentMutation.mutateAsync(submitData);
+        // Birim fiyatlı için iş kalemlerini kaydet
+        if (isUnitPriceContract && response?.id) {
+          await saveLineItems(response.id, lineItemsToSave);
+        }
+      }
+    } catch (error) {
+      // Hata zaten mutation onError'da handle ediliyor
+      console.error("Submit error:", error);
     }
+  };
+
+  // İş kalemlerini kaydet ve sözleşme dışı kalemleri sözleşmeye ekle
+  const saveLineItems = async (paymentId: string, items: any[]) => {
+    try {
+      // Önce mevcut iş kalemlerini sil
+      await apiRequest("DELETE", `/api/progress-payments/${paymentId}/line-items`);
+      
+      // Sadece kalem varsa bulk insert yap (boş array ile POST yapmayı engelle)
+      if (items.length > 0) {
+        await apiRequest("POST", `/api/progress-payments/${paymentId}/line-items/bulk`, { items });
+      }
+      
+      // Sözleşme dışı kalemleri sözleşmeye ekle
+      const outOfContractItems = items.filter(item => item.isOutOfContract);
+      if (outOfContractItems.length > 0 && watchedContractIdForItems) {
+        // Mevcut sözleşme iş kalemlerinin sayısını al
+        const existingItems = await fetch(`/api/contracts/${watchedContractIdForItems}/line-items`, {
+          credentials: "include"
+        }).then(r => r.json());
+        
+        let maxSeqNo = existingItems.length > 0 
+          ? Math.max(...existingItems.map((i: any) => i.sequenceNo)) 
+          : 0;
+        
+        for (const item of outOfContractItems) {
+          const contractItem = {
+            sequenceNo: ++maxSeqNo,
+            itemName: `${item.itemName} (Sözleşme Dışı)`,
+            unit: item.unit,
+            quantity: item.currentQuantity,
+            unitPrice: item.unitPrice,
+            total: item.currentTotal,
+          };
+          
+          await apiRequest("POST", `/api/contracts/${watchedContractIdForItems}/line-items`, contractItem);
+        }
+        
+        // Sözleşme iş kalemlerini yenile
+        queryClient.invalidateQueries({ queryKey: ["/api/contracts", watchedContractIdForItems, "line-items"] });
+      }
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/progress-payments"] });
+    } catch (error) {
+      console.error("Error saving line items:", error);
+    }
+  };
+
+  // Yeni iş kalemi ekleme
+  const handleAddNewLineItem = () => {
+    if (!newLineItem.itemName || !newLineItem.unit || !newLineItem.unitPrice) {
+      toast({
+        title: "Uyarı",
+        description: "Lütfen tüm alanları doldurun",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    const newIndex = Date.now().toString();
+    setLineItemQuantities(prev => ({
+      ...prev,
+      [`newName_${newIndex}`]: newLineItem.itemName,
+      [`newUnit_${newIndex}`]: newLineItem.unit,
+      [`newPrice_${newIndex}`]: newLineItem.unitPrice,
+      [`new_${newIndex}`]: newLineItem.quantity || "0",
+    }));
+    
+    setNewLineItem({ itemName: "", unit: "", unitPrice: "", quantity: "" });
+    setIsAddLineItemDialogOpen(false);
+    
+    toast({
+      title: "Başarılı",
+      description: "İş kalemi eklendi. Kayıt yapıldığında sözleşmeye de eklenecektir.",
+    });
   };
 
   return (
@@ -1367,8 +1656,146 @@ export default function Hakedis() {
                 />
               </div>
 
-              {/* Transaction Selection */}
-              {projectTransactions.length > 0 && (
+              {/* Birim Fiyatlı Sözleşme için İş Kalemleri */}
+              {isUnitPriceContract && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-medium">İş Kalemleri (Birim Fiyatlı)</label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setIsAddLineItemDialogOpen(true)}
+                      data-testid="button-add-line-item"
+                    >
+                      <Plus className="w-4 h-4 mr-1" />
+                      İş Kalemi Ekle
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground bg-muted/30 p-3 rounded-lg">
+                    Sözleşmedeki iş kalemlerinin bu hakedişteki miktarlarını girin. Sıfır bırakılan kalemler hakedişe dahil edilmez.
+                  </p>
+                  <div className="border rounded-lg max-h-80 overflow-y-auto">
+                    <Table>
+                      <TableHeader className="sticky top-0 bg-background z-10">
+                        <TableRow>
+                          <TableHead className="w-12">No</TableHead>
+                          <TableHead>İş Kalemi</TableHead>
+                          <TableHead>Birim</TableHead>
+                          <TableHead className="text-right">Sözleşme Mik.</TableHead>
+                          <TableHead className="text-right">Önceki Mik.</TableHead>
+                          <TableHead className="w-28">Bu Hakediş</TableHead>
+                          <TableHead className="text-right">Birim Fiyat</TableHead>
+                          <TableHead className="text-right">Tutar</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {contractLineItems.map((item, index) => {
+                          const currentQty = parseFloat(lineItemQuantities[item.id] || "0");
+                          const previousQty = parseFloat(previousQuantities[item.id] || "0");
+                          const itemTotal = currentQty * parseFloat(item.unitPrice);
+                          
+                          return (
+                            <TableRow key={item.id} className={currentQty > 0 ? "bg-green-50 dark:bg-green-900/10" : ""}>
+                              <TableCell className="text-sm font-mono">{item.sequenceNo}</TableCell>
+                              <TableCell className="text-sm font-medium">{item.itemName}</TableCell>
+                              <TableCell className="text-sm text-muted-foreground">{item.unit}</TableCell>
+                              <TableCell className="text-right font-mono text-sm">
+                                {parseFloat(item.quantity).toLocaleString("tr-TR", { minimumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-sm text-muted-foreground">
+                                {previousQty.toLocaleString("tr-TR", { minimumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell>
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  className="w-24 h-8 text-sm font-mono"
+                                  value={lineItemQuantities[item.id] || "0"}
+                                  onChange={(e) => {
+                                    setLineItemQuantities(prev => ({
+                                      ...prev,
+                                      [item.id]: e.target.value
+                                    }));
+                                  }}
+                                  data-testid={`input-qty-${item.id}`}
+                                />
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-sm">
+                                {parseFloat(item.unitPrice).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-sm font-semibold">
+                                {itemTotal > 0 ? `${itemTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL` : "-"}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                        
+                        {/* Custom added items (sözleşme dışı) */}
+                        {Object.keys(lineItemQuantities)
+                          .filter(key => key.startsWith("newName_"))
+                          .map((nameKey, index) => {
+                            const itemIndex = nameKey.replace("newName_", "");
+                            const itemName = lineItemQuantities[nameKey] || "";
+                            const unit = lineItemQuantities[`newUnit_${itemIndex}`] || "";
+                            const unitPrice = parseFloat(lineItemQuantities[`newPrice_${itemIndex}`] || "0");
+                            const qty = parseFloat(lineItemQuantities[`new_${itemIndex}`] || "0");
+                            const itemTotal = qty * unitPrice;
+                            
+                            return (
+                              <TableRow key={nameKey} className="bg-blue-50 dark:bg-blue-900/10">
+                                <TableCell className="text-sm font-mono">+</TableCell>
+                                <TableCell className="text-sm font-medium">
+                                  {itemName}
+                                  <Badge variant="outline" className="ml-2 text-xs">Sözleşme Dışı</Badge>
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">{unit}</TableCell>
+                                <TableCell className="text-right font-mono text-sm">-</TableCell>
+                                <TableCell className="text-right font-mono text-sm text-muted-foreground">-</TableCell>
+                                <TableCell>
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    className="w-24 h-8 text-sm font-mono"
+                                    value={lineItemQuantities[`new_${itemIndex}`] || "0"}
+                                    onChange={(e) => {
+                                      setLineItemQuantities(prev => ({
+                                        ...prev,
+                                        [`new_${itemIndex}`]: e.target.value
+                                      }));
+                                    }}
+                                    data-testid={`input-qty-new-${itemIndex}`}
+                                  />
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-sm">
+                                  {unitPrice.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-sm font-semibold">
+                                  {itemTotal > 0 ? `${itemTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL` : "-"}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  
+                  {/* Toplam */}
+                  <div className="flex justify-end p-3 bg-muted/50 rounded-lg">
+                    <div className="text-right">
+                      <span className="text-sm text-muted-foreground mr-4">Toplam Tutar:</span>
+                      <span className="text-lg font-bold font-mono">
+                        {unitPriceTotal.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Transaction Selection - Only for non-unit-price contracts */}
+              {!isUnitPriceContract && projectTransactions.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-medium">Gelir & Gider Kalemleri Seçimi</label>
@@ -1720,6 +2147,101 @@ export default function Hakedis() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* İş Kalemi Ekleme Dialog */}
+      <Dialog open={isAddLineItemDialogOpen} onOpenChange={setIsAddLineItemDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Yeni İş Kalemi Ekle</DialogTitle>
+            <DialogDescription>
+              Sözleşme dışı yeni iş kalemi ekleyin. Hakediş kaydedildiğinde bu kalem otomatik olarak sözleşmeye de eklenecektir.
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">İş Kalemi Adı *</label>
+              <Input
+                placeholder="Örn: Ek duvar işleri"
+                value={newLineItem.itemName}
+                onChange={(e) => setNewLineItem(prev => ({ ...prev, itemName: e.target.value }))}
+                data-testid="input-new-item-name"
+              />
+            </div>
+            
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Birim *</label>
+                <Select
+                  value={newLineItem.unit}
+                  onValueChange={(value) => setNewLineItem(prev => ({ ...prev, unit: value }))}
+                >
+                  <SelectTrigger data-testid="select-new-item-unit">
+                    <SelectValue placeholder="Seçin" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="m2">m²</SelectItem>
+                    <SelectItem value="m3">m³</SelectItem>
+                    <SelectItem value="m">m</SelectItem>
+                    <SelectItem value="adet">Adet</SelectItem>
+                    <SelectItem value="kg">kg</SelectItem>
+                    <SelectItem value="ton">Ton</SelectItem>
+                    <SelectItem value="lt">Lt</SelectItem>
+                    <SelectItem value="set">Set</SelectItem>
+                    <SelectItem value="takım">Takım</SelectItem>
+                    <SelectItem value="gün">Gün</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Birim Fiyat (TL) *</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={newLineItem.unitPrice}
+                  onChange={(e) => setNewLineItem(prev => ({ ...prev, unitPrice: e.target.value }))}
+                  data-testid="input-new-item-price"
+                />
+              </div>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Miktar</label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder="0"
+                value={newLineItem.quantity}
+                onChange={(e) => setNewLineItem(prev => ({ ...prev, quantity: e.target.value }))}
+                data-testid="input-new-item-quantity"
+              />
+              <p className="text-xs text-muted-foreground">
+                Miktarı boş bırakabilirsiniz, sonra tabloda da girebilirsiniz.
+              </p>
+            </div>
+          </div>
+          
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsAddLineItemDialogOpen(false)}
+              data-testid="button-cancel-new-item"
+            >
+              İptal
+            </Button>
+            <Button
+              type="button"
+              onClick={handleAddNewLineItem}
+              data-testid="button-save-new-item"
+            >
+              Ekle
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
