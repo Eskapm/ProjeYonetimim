@@ -246,6 +246,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/site-diary", requireAuth, async (req, res) => {
     try {
       const validatedData = insertSiteDiarySchema.parse(req.body);
+      
+      // Check for duplicate entry (same project and date)
+      const existingEntry = await storage.getSiteDiaryByProjectAndDate(
+        validatedData.projectId,
+        validatedData.date
+      );
+      
+      if (existingEntry) {
+        return res.status(409).send("Bu proje için bu tarihte zaten bir şantiye defteri kaydı bulunmaktadır. Her proje için günde yalnızca bir şantiye defteri oluşturulabilir.");
+      }
+      
       const entry = await storage.createSiteDiaryEntry(validatedData);
       res.status(201).json(entry);
     } catch (error: any) {

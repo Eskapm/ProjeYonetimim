@@ -90,6 +90,7 @@ export interface IStorage {
   // Site Diary methods
   getSiteDiaryEntries(): Promise<SiteDiary[]>;
   getSiteDiaryEntry(id: string): Promise<SiteDiary | undefined>;
+  getSiteDiaryByProjectAndDate(projectId: string, date: string): Promise<SiteDiary | undefined>;
   createSiteDiaryEntry(entry: InsertSiteDiary): Promise<SiteDiary>;
   updateSiteDiaryEntry(id: string, entry: Partial<InsertSiteDiary>): Promise<SiteDiary | undefined>;
   deleteSiteDiaryEntry(id: string): Promise<boolean>;
@@ -298,6 +299,13 @@ export class DatabaseStorage implements IStorage {
 
   async getSiteDiaryEntry(id: string): Promise<SiteDiary | undefined> {
     const [entry] = await db.select().from(siteDiary).where(eq(siteDiary.id, id)).limit(1);
+    return entry;
+  }
+
+  async getSiteDiaryByProjectAndDate(projectId: string, date: string): Promise<SiteDiary | undefined> {
+    const [entry] = await db.select().from(siteDiary)
+      .where(and(eq(siteDiary.projectId, projectId), eq(siteDiary.date, date)))
+      .limit(1);
     return entry;
   }
 
