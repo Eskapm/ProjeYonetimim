@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useProjectContext } from "@/hooks/use-project-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -77,16 +78,23 @@ interface LineItem {
 export default function Contracts() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [projectFilter, setProjectFilter] = useState("all");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingContract, setEditingContract] = useState<Contract | null>(null);
   const [deleteContractId, setDeleteContractId] = useState<string | null>(null);
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
+  const { activeProjectId } = useProjectContext();
 
   // Birim Fiyatlı sözleşme için state'ler
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [isInvoiced, setIsInvoiced] = useState(false);
   const [vatRate, setVatRate] = useState<number>(20);
+
+  // Sync project filter with active project
+  useEffect(() => {
+    setProjectFilter(activeProjectId || "all");
+  }, [activeProjectId]);
 
   const { data: contracts = [], isLoading: isLoadingContracts } = useQuery<Contract[]>({
     queryKey: ["/api/contracts"],
@@ -248,10 +256,11 @@ export default function Contracts() {
         (contract.contractNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false);
       
       const matchesStatus = statusFilter === "all" || contract.status === statusFilter;
+      const matchesProject = projectFilter === "all" || contract.projectId === projectFilter;
       
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && matchesProject;
     });
-  }, [contracts, projects, searchTerm, statusFilter]);
+  }, [contracts, projects, searchTerm, statusFilter, projectFilter]);
 
   const handleAddContract = useCallback((preselectedProjectId?: string) => {
     setEditingContract(null);
@@ -517,6 +526,19 @@ export default function Contracts() {
             data-testid="input-search-contracts"
           />
         </div>
+        <Select value={projectFilter} onValueChange={setProjectFilter}>
+          <SelectTrigger className="w-full sm:w-[200px]" data-testid="select-project-filter">
+            <SelectValue placeholder="Proje" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Tüm Projeler</SelectItem>
+            {projects.map((project) => (
+              <SelectItem key={project.id} value={project.id}>
+                {project.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-full sm:w-[180px]" data-testid="select-status-filter">
             <SelectValue placeholder="Durum" />

@@ -450,9 +450,6 @@ export default function Puantaj() {
           <div>
             <h1 className="text-3xl font-bold">Puantaj</h1>
             <p className="text-muted-foreground mt-1">Günlük işçi çalışma saatleri takibi</p>
-            {activeProject && (
-              <p className="text-sm text-primary mt-1">Aktif Proje: {activeProject.name}</p>
-            )}
           </div>
         </div>
         <div className="flex items-center gap-2">

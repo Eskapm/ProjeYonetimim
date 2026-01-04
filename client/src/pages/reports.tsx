@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { useProjectContext } from "@/hooks/use-project-context";
 import { PrintButton } from "@/components/print-button";
 import { PrintHeader } from "@/components/print-header";
 import { StatsCard } from "@/components/stats-card";
@@ -54,11 +55,17 @@ export default function Reports() {
   const [dateFilter, setDateFilter] = useState<DateFilter>("this-year");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
+  const { activeProjectId } = useProjectContext();
   
   // Advanced multi-level filters - default to "all" (Tüm Projeler)
   const [selectedProjectId, setSelectedProjectId] = useState<string>("all");
   const [selectedWorkGroup, setSelectedWorkGroup] = useState<string>("all");
   const [selectedCostGroup, setSelectedCostGroup] = useState<string>("all");
+
+  // Sync project filter with active project
+  useEffect(() => {
+    setSelectedProjectId(activeProjectId || "all");
+  }, [activeProjectId]);
 
   // Fetch data
   const { data: transactions = [], isLoading: transactionsLoading } = useQuery<TransactionWithProject[]>({

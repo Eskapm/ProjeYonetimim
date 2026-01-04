@@ -1,5 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useProjectContext } from "@/hooks/use-project-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -59,6 +60,12 @@ export default function Documents() {
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
   const [deleteDocumentId, setDeleteDocumentId] = useState<string | null>(null);
   const { toast } = useToast();
+  const { activeProjectId } = useProjectContext();
+
+  // Sync project filter with active project
+  useEffect(() => {
+    setProjectFilter(activeProjectId || "all");
+  }, [activeProjectId]);
 
   const { data: documents = [], isLoading: isLoadingDocs } = useQuery<Document[]>({
     queryKey: ["/api/documents"],
