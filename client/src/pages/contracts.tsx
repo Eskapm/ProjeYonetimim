@@ -47,8 +47,11 @@ import {
   type Contract,
   type Project,
   type ContractLineItem,
+  type Customer,
+  type Subcontractor,
   contractStatusEnum,
   contractTypeEnum,
+  contractPartyTypeEnum,
   vatRateEnum,
 } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -89,6 +92,14 @@ export default function Contracts() {
 
   const { data: projects = [] } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
+  });
+
+  const { data: customers = [] } = useQuery<Customer[]>({
+    queryKey: ["/api/customers"],
+  });
+
+  const { data: subcontractors = [] } = useQuery<Subcontractor[]>({
+    queryKey: ["/api/subcontractors"],
   });
 
   // İş kalemleri hesaplamaları
@@ -602,6 +613,69 @@ export default function Contracts() {
                               {project.name}
                             </SelectItem>
                           ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="partyType"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Sözleşme Tarafı *</FormLabel>
+                      <Select onValueChange={(value) => {
+                        field.onChange(value);
+                        form.setValue("relatedPartyId", "");
+                      }} value={field.value || "Müşteri"}>
+                        <FormControl>
+                          <SelectTrigger data-testid="select-contract-party-type">
+                            <SelectValue placeholder="Taraf seçin" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {contractPartyTypeEnum.map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {type}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="relatedPartyId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {form.watch("partyType") === "Taşeron/Tedarikçi" ? "Taşeron/Tedarikçi" : "Müşteri"}
+                      </FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value || ""}>
+                        <FormControl>
+                          <SelectTrigger data-testid="select-contract-related-party">
+                            <SelectValue placeholder={form.watch("partyType") === "Taşeron/Tedarikçi" ? "Taşeron/Tedarikçi seçin" : "Müşteri seçin"} />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {form.watch("partyType") === "Taşeron/Tedarikçi" ? (
+                            subcontractors.map((sub) => (
+                              <SelectItem key={sub.id} value={sub.id}>
+                                {sub.name}
+                              </SelectItem>
+                            ))
+                          ) : (
+                            customers.map((customer) => (
+                              <SelectItem key={customer.id} value={customer.id}>
+                                {customer.name}
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                       <FormMessage />

@@ -77,6 +77,7 @@ export const projects = pgTable("projects", {
   description: text("description"),
   notes: text("notes"),
   customerId: varchar("customer_id"),
+  contractId: varchar("contract_id"), // Bağlı müşteri sözleşmesi
   contractType: text("contract_type"),
   contractAmount: decimal("contract_amount", { precision: 15, scale: 2 }),
   profitMargin: decimal("profit_margin", { precision: 5, scale: 2 }),
@@ -429,9 +430,14 @@ export type ProgressPayment = typeof progressPayments.$inferSelect;
 export const contractStatusEnum = ["Taslak", "Aktif", "Tamamlandı", "İptal"] as const;
 
 // Sözleşmeler tablosu
+// Sözleşme tarafı türleri
+export const contractPartyTypeEnum = ["Müşteri", "Taşeron/Tedarikçi"] as const;
+
 export const contracts = pgTable("contracts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   projectId: varchar("project_id").notNull(),
+  partyType: text("party_type").notNull().default("Müşteri"), // Müşteri veya Taşeron/Tedarikçi
+  relatedPartyId: varchar("related_party_id"), // Müşteri veya Taşeron ID'si
   contractNumber: text("contract_number"), // Sözleşme numarası
   title: text("title").notNull(),
   contractType: text("contract_type"), // Anahtar Teslim, Maliyet + Kar, Birim Fiyatlı
@@ -480,6 +486,8 @@ const baseInsertContractSchema = createInsertSchema(contracts).omit({
 });
 
 export const insertContractSchema = baseInsertContractSchema.extend({
+  partyType: z.string().optional().default("Müşteri"),
+  relatedPartyId: z.string().optional().nullable(),
   isInvoiced: z.string().optional().default("false"),
   vatRate: z.number().optional().default(20),
   subtotal: z.string().optional().default("0"),
