@@ -252,20 +252,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/transactions/:id", requireAuth, async (req, res) => {
     try {
       const validatedData = insertTransactionSchema.partial().parse(req.body);
+      const currentTransaction = await storage.getTransaction(req.params.id);
+      
+      if (!currentTransaction) {
+        return res.status(404).send("İşlem bulunamadı");
+      }
       
       // Fatura numarası mükerrer kontrolü - sadece fatura numarası DEĞİŞİYORSA kontrol et
-      if (validatedData.invoiceNumber) {
-        const currentTransaction = await storage.getTransaction(req.params.id);
-        // Fatura numarası değişiyorsa mükerrer kontrolü yap
-        if (currentTransaction && currentTransaction.invoiceNumber !== validatedData.invoiceNumber) {
-          const existingTransaction = await storage.getTransactionByInvoiceNumber(validatedData.invoiceNumber, req.params.id);
-          if (existingTransaction) {
-            return res.status(409).send("Bu fatura numarası ile zaten bir işlem kaydı bulunmaktadır.");
-          }
-          const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber);
-          if (existingInvoice) {
-            return res.status(409).send("Bu fatura numarası ile zaten bir fatura kaydı bulunmaktadır.");
-          }
+      const isNewInvoiceNumber = validatedData.invoiceNumber && 
+        (!currentTransaction.invoiceNumber || currentTransaction.invoiceNumber !== validatedData.invoiceNumber);
+      
+      if (isNewInvoiceNumber) {
+        const existingTransaction = await storage.getTransactionByInvoiceNumber(validatedData.invoiceNumber!, req.params.id);
+        if (existingTransaction) {
+          return res.status(409).send("Bu fatura numarası ile zaten bir işlem kaydı bulunmaktadır.");
+        }
+        const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber!);
+        if (existingInvoice) {
+          return res.status(409).send("Bu fatura numarası ile zaten bir fatura kaydı bulunmaktadır.");
         }
       }
       
@@ -273,6 +277,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!transaction) {
         return res.status(404).send("İşlem bulunamadı");
       }
+      
+      // Yeni fatura numarası eklendiyse faturayı otomatik oluştur
+      if (isNewInvoiceNumber && transaction.projectId) {
+        try {
+          const invoiceType = transaction.type === "Gelir" ? "Satış" : "Alış";
+          const amount = parseFloat(transaction.amount as string);
+          const taxRate = 20;
+          const subtotal = amount / (1 + taxRate / 100);
+          const taxAmount = amount - subtotal;
+          
+          await storage.createInvoice({
+            invoiceNumber: transaction.invoiceNumber!,
+            type: invoiceType,
+            projectId: transaction.projectId,
+            customerId: transaction.customerId || null,
+            subcontractorId: transaction.subcontractorId || null,
+            date: transaction.date,
+            subtotal: subtotal.toFixed(2),
+            taxRate: taxRate.toString(),
+            taxAmount: taxAmount.toFixed(2),
+            total: amount.toFixed(2),
+            status: "Ödendi",
+            paidAmount: amount.toFixed(2),
+            description: transaction.description,
+          });
+        } catch (invoiceError) {
+          console.error("Fatura otomatik oluşturulamadı:", invoiceError);
+        }
+      }
+      
       res.json(transaction);
     } catch (error: any) {
       console.error("Transaction update error:", error);
