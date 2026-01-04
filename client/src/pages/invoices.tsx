@@ -459,7 +459,7 @@ export default function Invoices() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold font-mono whitespace-nowrap" data-testid="text-total-sales">
-              {totalSales.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺
+              {totalSales.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
             </div>
             <p className="text-xs text-muted-foreground">
               {salesInvoices.length} fatura
@@ -473,7 +473,7 @@ export default function Invoices() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold font-mono whitespace-nowrap" data-testid="text-total-purchases">
-              {totalPurchases.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺
+              {totalPurchases.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
             </div>
             <p className="text-xs text-muted-foreground">
               {purchaseInvoices.length} fatura
@@ -555,19 +555,19 @@ export default function Invoices() {
                         {invoice.projectName || "-"}
                       </TableCell>
                       <TableCell className="text-right font-mono whitespace-nowrap">
-                        {parseFloat(invoice.subtotal).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        {parseFloat(invoice.subtotal).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
                       <TableCell className="text-right font-mono whitespace-nowrap">
-                        {parseFloat(invoice.taxAmount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        {parseFloat(invoice.taxAmount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
                       <TableCell className="text-right font-mono font-semibold whitespace-nowrap">
-                        {parseFloat(invoice.total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        {parseFloat(invoice.total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
                       <TableCell className="text-right font-mono text-green-600 dark:text-green-400 whitespace-nowrap">
-                        {parseFloat(invoice.paidAmount || "0").toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        {parseFloat(invoice.paidAmount || "0").toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
                       <TableCell className="text-right font-mono text-orange-600 dark:text-orange-400 whitespace-nowrap">
-                        {(parseFloat(invoice.total) - parseFloat(invoice.paidAmount || "0")).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                        {(parseFloat(invoice.total) - parseFloat(invoice.paidAmount || "0")).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
                       <TableCell>
                         <Badge variant={getStatusBadgeVariant(invoice.status)}>

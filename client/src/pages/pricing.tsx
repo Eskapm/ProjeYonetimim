@@ -68,7 +68,7 @@ export default function Pricing() {
           </CardHeader>
           <CardContent>
             <div className="mb-6">
-              <span className="text-4xl font-bold">₺499</span>
+              <span className="text-4xl font-bold">499 TL</span>
               <span className="text-muted-foreground">/ay</span>
             </div>
             <ul className="space-y-3">
@@ -112,7 +112,7 @@ export default function Pricing() {
           </CardHeader>
           <CardContent>
             <div className="mb-6">
-              <span className="text-4xl font-bold">₺1.499</span>
+              <span className="text-4xl font-bold">1.499 TL</span>
               <span className="text-muted-foreground">/ay</span>
             </div>
             <ul className="space-y-3">

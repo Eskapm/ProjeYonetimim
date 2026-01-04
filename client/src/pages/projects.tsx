@@ -238,7 +238,7 @@ export default function Projects() {
     // This is a placeholder - in a real app, you'd calculate this from transactions
     return {
       ...project,
-      costPerSqm: "₺0",
+      costPerSqm: "0 TL",
     };
   };
 

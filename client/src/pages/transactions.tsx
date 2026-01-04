@@ -600,7 +600,7 @@ export default function Transactions() {
                   name="amount"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Tutar (₺) *</FormLabel>
+                      <FormLabel>Tutar (TL) *</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
@@ -732,7 +732,7 @@ export default function Transactions() {
                                   <SelectItem value="__none__">Belirtilmedi</SelectItem>
                                   {projectProgressPayments.map((pp) => (
                                     <SelectItem key={pp.id} value={pp.id}>
-                                      Hakediş #{pp.paymentNumber} - {Number(pp.netPayment || pp.amount).toLocaleString('tr-TR')} ₺
+                                      Hakediş #{pp.paymentNumber} - {Number(pp.netPayment || pp.amount).toLocaleString('tr-TR')} TL
                                     </SelectItem>
                                   ))}
                                 </SelectContent>

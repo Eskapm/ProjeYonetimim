@@ -12,19 +12,19 @@ export default function StatsCardExample() {
       />
       <StatsCard
         title="Toplam Gelir"
-        value="₺2,450,000"
+        value="2.450.000 TL"
         icon={TrendingUp}
         trend={{ value: 12.5, isPositive: true }}
       />
       <StatsCard
         title="Toplam Gider"
-        value="₺1,850,000"
+        value="1.850.000 TL"
         icon={TrendingDown}
         trend={{ value: 8.2, isPositive: false }}
       />
       <StatsCard
         title="Net Kar"
-        value="₺600,000"
+        value="600.000 TL"
         icon={DollarSign}
         description="Bu ay"
       />

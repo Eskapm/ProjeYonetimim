@@ -723,12 +723,20 @@ export default function SiteDiary() {
                         <Input
                           type="number"
                           placeholder="0"
-                          {...field}
-                          value={field.value ?? ""}
+                          min="0"
+                          value={field.value === undefined || field.value === null ? "" : String(field.value)}
                           onChange={(e) => {
                             const value = e.target.value;
-                            field.onChange(value === "" ? undefined : parseInt(value));
+                            if (value === "") {
+                              field.onChange(undefined);
+                            } else {
+                              const parsed = parseInt(value, 10);
+                              field.onChange(isNaN(parsed) ? undefined : parsed);
+                            }
                           }}
+                          onBlur={field.onBlur}
+                          name={field.name}
+                          ref={field.ref}
                           data-testid="input-total-workers"
                         />
                       </FormControl>

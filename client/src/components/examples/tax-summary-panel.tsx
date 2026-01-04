@@ -6,7 +6,7 @@ export default function TaxSummaryPanelExample() {
       <div className="mb-6">
         <h2 className="text-2xl font-bold mb-2">Vergi Hesaplama Örneği</h2>
         <p className="text-muted-foreground">
-          Gelir: ₺2,450,000 | Gider: ₺1,850,000 | Kar: ₺600,000
+          Gelir: 2.450.000 TL | Gider: 1.850.000 TL | Kar: 600.000 TL
         </p>
       </div>
       

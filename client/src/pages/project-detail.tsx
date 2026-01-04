@@ -457,7 +457,7 @@ export default function ProjectDetail() {
             {project.contractAmount && (
               <div className="space-y-1">
                 <p className="text-sm text-muted-foreground">Sözleşme Tutarı</p>
-                <p className="font-medium">{Number(project.contractAmount).toLocaleString('tr-TR')} ₺</p>
+                <p className="font-medium">{Number(project.contractAmount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</p>
               </div>
             )}
             {project.profitMargin && (
@@ -469,7 +469,7 @@ export default function ProjectDetail() {
             {project.advancePayment && (
               <div className="space-y-1">
                 <p className="text-sm text-muted-foreground">Avans</p>
-                <p className="font-medium">{Number(project.advancePayment).toLocaleString('tr-TR')} ₺</p>
+                <p className="font-medium">{Number(project.advancePayment).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</p>
               </div>
             )}
             {project.advanceDeductionRate && (

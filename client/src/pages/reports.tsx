@@ -500,10 +500,9 @@ export default function Reports() {
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('tr-TR', {
-      style: 'currency',
-      currency: 'TRY',
       minimumFractionDigits: 2,
-    }).format(amount);
+      maximumFractionDigits: 2,
+    }).format(amount) + ' TL';
   };
 
   // Kurumsal renk paleti
@@ -1113,7 +1112,7 @@ export default function Reports() {
                   <LineChart data={monthlyTrend}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="month" />
-                    <YAxis tickFormatter={(value) => `₺${(value / 1000).toFixed(0)}k`} />
+                    <YAxis tickFormatter={(value) => `${(value / 1000).toFixed(0)}k TL`} />
                     <Tooltip formatter={(value) => formatCurrency(Number(value))} />
                     <Legend />
                     <Line type="monotone" dataKey="income" stroke="#10b981" name="Gelir" strokeWidth={2} />

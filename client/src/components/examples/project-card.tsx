@@ -11,7 +11,7 @@ export default function ProjectCardExample() {
         startDate="01.01.2024"
         endDate="31.12.2024"
         status="Devam Ediyor"
-        costPerSqm="₺4,250"
+        costPerSqm="4.250 TL"
         onView={() => console.log('View project')}
         onEdit={() => console.log('Edit project')}
       />
@@ -23,7 +23,7 @@ export default function ProjectCardExample() {
         startDate="15.03.2024"
         endDate="15.09.2024"
         status="Planlama"
-        costPerSqm="₺6,800"
+        costPerSqm="6.800 TL"
         onView={() => console.log('View project')}
         onEdit={() => console.log('Edit project')}
       />
@@ -35,7 +35,7 @@ export default function ProjectCardExample() {
         startDate="01.06.2023"
         endDate="30.11.2023"
         status="Tamamlandı"
-        costPerSqm="₺5,150"
+        costPerSqm="5.150 TL"
         onView={() => console.log('View project')}
         onEdit={() => console.log('Edit project')}
       />

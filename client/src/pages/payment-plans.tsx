@@ -227,7 +227,7 @@ export default function PaymentPlans() {
 
   const formatCurrency = (amount: string | null) => {
     if (!amount) return "-";
-    return Number(amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) + " ₺";
+    return Number(amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) + " TL";
   };
 
   const getStatusBadgeVariant = (status: string) => {
@@ -543,7 +543,7 @@ export default function PaymentPlans() {
                   name="plannedAmount"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Planlanan Tutar (₺) *</FormLabel>
+                      <FormLabel>Planlanan Tutar (TL) *</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
@@ -584,7 +584,7 @@ export default function PaymentPlans() {
                       name="actualAmount"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Gerçekleşen Tutar (₺)</FormLabel>
+                          <FormLabel>Gerçekleşen Tutar (TL)</FormLabel>
                           <FormControl>
                             <Input
                               {...field}

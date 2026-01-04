@@ -439,7 +439,7 @@ export default function Contracts() {
 
   const formatCurrency = (amount: string | null) => {
     if (!amount) return "-";
-    return Number(amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) + " ₺";
+    return Number(amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) + " TL";
   };
 
   const getStatusBadgeVariant = (status: string) => {
@@ -771,7 +771,7 @@ export default function Contracts() {
                     name="totalAmount"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Sözleşme Bedeli (₺) *</FormLabel>
+                        <FormLabel>Sözleşme Bedeli (TL) *</FormLabel>
                         <FormControl>
                           <Input
                             {...field}
@@ -830,8 +830,8 @@ export default function Contracts() {
                             <TableHead>İş Kalemi</TableHead>
                             <TableHead className="w-24">Birim</TableHead>
                             <TableHead className="w-28">Miktar</TableHead>
-                            <TableHead className="w-32">Birim Fiyat (₺)</TableHead>
-                            <TableHead className="w-32">Tutar (₺)</TableHead>
+                            <TableHead className="w-32">Birim Fiyat (TL)</TableHead>
+                            <TableHead className="w-32">Tutar (TL)</TableHead>
                             <TableHead className="w-12"></TableHead>
                           </TableRow>
                         </TableHeader>
@@ -921,21 +921,21 @@ export default function Contracts() {
                       <div className="flex items-center gap-4 text-sm">
                         <span className="text-muted-foreground">Toplam Tutar:</span>
                         <span className="font-mono font-semibold w-32 text-right">
-                          {lineItemCalculations.subtotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                          {lineItemCalculations.subtotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                         </span>
                       </div>
                       {isInvoiced && (
                         <div className="flex items-center gap-4 text-sm">
                           <span className="text-muted-foreground">KDV (%{vatRate}):</span>
                           <span className="font-mono font-semibold w-32 text-right">
-                            {lineItemCalculations.vatAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                            {lineItemCalculations.vatAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                           </span>
                         </div>
                       )}
                       <div className="flex items-center gap-4 text-lg font-bold">
                         <span>{isInvoiced ? "KDV Dahil Toplam:" : "Genel Toplam:"}</span>
                         <span className="font-mono w-32 text-right text-primary">
-                          {lineItemCalculations.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺
+                          {lineItemCalculations.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                         </span>
                       </div>
                     </div>
