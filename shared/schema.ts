@@ -39,6 +39,18 @@ export const incomeKindEnum = [
   "Fiyat Farkı"
 ] as const;
 
+// Gider türleri (sadece Gider işlemleri için)
+export const expenseKindEnum = [
+  "Malzeme Alımı",
+  "İşçilik Ödemesi",
+  "Taşeron Ödemesi",
+  "Kira Gideri",
+  "Yakıt Gideri",
+  "Vergi/Harç",
+  "Sigorta",
+  "Diğer Giderler"
+] as const;
+
 // Ödeme yöntemleri
 export const paymentMethodEnum = [
   "Nakit",
@@ -186,9 +198,12 @@ export const transactions = pgTable("transactions", {
   incomeKind: text("income_kind"), // Avans, Hakediş, Teminat İadesi, Fiyat Farkı
   customerId: varchar("customer_id"), // Gelir için müşteri bağlantısı
   linkedProgressPaymentId: varchar("linked_progress_payment_id"), // Hakediş ödemesi için bağlantı
+  // Hem Gelir hem Gider için ortak alanlar
   paymentMethod: text("payment_method"), // Nakit, Havale/EFT, Çek, Kredi Kartı
   checkDueDate: date("check_due_date"), // Çek için vade tarihi
-  receiptNumber: text("receipt_number"), // Makbuz numarası
+  receiptNumber: text("receipt_number"), // Makbuz/Dekont numarası
+  // Gider için türü
+  expenseKind: text("expense_kind"), // Malzeme Alımı, İşçilik Ödemesi, Taşeron Ödemesi, vb.
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -202,9 +217,11 @@ export const insertTransactionSchema = createInsertSchema(transactions).omit({
   isGrubu: z.string().nullable().optional(),
   rayicGrubu: z.string().nullable().optional(),
   incomeKind: z.string().nullable().optional(),
+  expenseKind: z.string().nullable().optional(),
   paymentMethod: z.string().nullable().optional(),
   checkDueDate: z.string().nullable().optional(),
   receiptNumber: z.string().nullable().optional(),
+  invoiceNumber: z.string().nullable().optional(),
 });
 
 export type InsertTransaction = z.infer<typeof insertTransactionSchema>;
