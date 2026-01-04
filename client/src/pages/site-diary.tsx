@@ -293,7 +293,6 @@ export default function SiteDiary() {
 
   const handleEditEntry = (entry: SiteDiary) => {
     setEditingEntry(entry);
-    setPuantajWorkerCount(null); // Don't show puantaj hint when editing
     setPhotos(entry.photos || []);
     form.reset({
       projectId: entry.projectId,
@@ -306,8 +305,29 @@ export default function SiteDiary() {
       notes: entry.notes || "",
       photos: entry.photos || [],
     });
+    // Fetch puantaj worker count for comparison when editing
+    fetchWorkerCountForComparison(entry.projectId, entry.date);
     setIsDialogOpen(true);
   };
+
+  // Fetch worker count for comparison (doesn't auto-fill the form)
+  const fetchWorkerCountForComparison = useCallback(async (projectId: string, date: string) => {
+    setIsLoadingWorkerCount(true);
+    try {
+      const response = await fetch(`/api/timesheets/worker-count?projectId=${projectId}&date=${date}`);
+      if (response.ok) {
+        const data = await response.json();
+        setPuantajWorkerCount(data.workerCount || 0);
+      } else {
+        setPuantajWorkerCount(0);
+      }
+    } catch (error) {
+      console.error("Error fetching worker count:", error);
+      setPuantajWorkerCount(0);
+    } finally {
+      setIsLoadingWorkerCount(false);
+    }
+  }, []);
 
   // Handle URL parameters for edit/delete from project detail page
   useEffect(() => {
@@ -708,22 +728,26 @@ export default function SiteDiary() {
                           onChange={(e) => {
                             const value = e.target.value;
                             field.onChange(value === "" ? undefined : parseInt(value));
-                            // Clear puantaj indicator if user manually changes
-                            if (value !== String(puantajWorkerCount)) {
-                              setPuantajWorkerCount(null);
-                            }
                           }}
                           data-testid="input-total-workers"
                         />
                       </FormControl>
-                      {puantajWorkerCount !== null && puantajWorkerCount > 0 && !editingEntry && (
+                      {/* Yeni kayıt: Puantajdan otomatik alındı bilgisi */}
+                      {puantajWorkerCount !== null && puantajWorkerCount > 0 && !editingEntry && field.value === puantajWorkerCount && (
                         <p className="text-xs text-green-600 dark:text-green-400">
                           Puantajdan otomatik alındı ({puantajWorkerCount} işçi)
                         </p>
                       )}
+                      {/* Yeni kayıt: Puantaj kaydı yok uyarısı */}
                       {(puantajWorkerCount === null || puantajWorkerCount === 0) && !editingEntry && !isLoadingWorkerCount && (
-                        <p className="text-xs text-red-600 dark:text-red-400 font-medium">
-                          Bu tarihte puantaj kaydı oluşturulmamış!
+                        <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+                          Bu tarihte puantaj kaydı oluşturulmamış. Manuel giriş yapabilirsiniz.
+                        </p>
+                      )}
+                      {/* Düzenleme ve yeni kayıt: Puantaj ile uyumsuzluk uyarısı */}
+                      {puantajWorkerCount !== null && puantajWorkerCount > 0 && field.value !== undefined && field.value !== puantajWorkerCount && !isLoadingWorkerCount && (
+                        <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+                          ⚠️ Uyarı: Girilen değer ({field.value}) puantaj kaydındaki işçi sayısından ({puantajWorkerCount}) farklı!
                         </p>
                       )}
                       <FormMessage />
