@@ -193,9 +193,11 @@ export default function SiteDiary() {
       form.reset();
     },
     onError: (error: Error) => {
+      // Remove status code prefix from error message (e.g., "409: message" -> "message")
+      const cleanMessage = error.message?.replace(/^\d{3}:\s*/, "") || "Kayıt oluşturulurken bir hata oluştu";
       toast({
-        title: "Hata",
-        description: error.message || "Kayıt oluşturulurken bir hata oluştu",
+        title: "Uyarı",
+        description: cleanMessage,
         variant: "destructive",
       });
     },
@@ -250,11 +252,12 @@ export default function SiteDiary() {
 
   const onSubmit = (data: InsertSiteDiary) => {
     // Convert empty strings to null for optional fields, keep photos as array
+    // Use ?? for totalWorkers to preserve 0 values (|| would convert 0 to null)
     const cleanedData = {
       ...data,
       weather: data.weather || null,
       materialsUsed: data.materialsUsed || null,
-      totalWorkers: data.totalWorkers || null,
+      totalWorkers: data.totalWorkers ?? null,
       issues: data.issues || null,
       notes: data.notes || null,
       photos: photos, // Always send as array (empty or with items)
@@ -300,7 +303,7 @@ export default function SiteDiary() {
       weather: entry.weather || "",
       workDone: entry.workDone,
       materialsUsed: entry.materialsUsed || "",
-      totalWorkers: entry.totalWorkers || undefined,
+      totalWorkers: entry.totalWorkers ?? undefined,
       issues: entry.issues || "",
       notes: entry.notes || "",
       photos: entry.photos || [],
