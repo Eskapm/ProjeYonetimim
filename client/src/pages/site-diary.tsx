@@ -610,7 +610,14 @@ export default function SiteDiary() {
                     <FormItem>
                       <FormLabel>Proje *</FormLabel>
                       <Select
-                        onValueChange={field.onChange}
+                        onValueChange={(value) => {
+                          field.onChange(value);
+                          // Fetch worker count when project changes
+                          const date = form.getValues("date");
+                          if (date && !editingEntry) {
+                            fetchWorkerCount(value, date);
+                          }
+                        }}
                         value={field.value}
                         disabled={isLoadingProjects}
                       >
