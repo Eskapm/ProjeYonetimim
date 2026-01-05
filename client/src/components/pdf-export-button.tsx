@@ -2,8 +2,6 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@/components/ui/button";
 import { FileText, Loader2, Lock } from "lucide-react";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 import { PrintableTransactionsReport } from "./printable-transactions-report";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
@@ -37,7 +35,6 @@ export function PDFExportButton({ className, documentTitle = "Rapor", transactio
   const isDemo = user?.role === "demo";
 
   const handlePDFExport = async () => {
-    // Demo kullanıcılar için PDF export engeli
     if (isDemo) {
       toast({
         title: "Abonelik Gerekli",
@@ -55,16 +52,17 @@ export function PDFExportButton({ className, documentTitle = "Rapor", transactio
     setIsExporting(true);
 
     try {
-      // Create offscreen container
-      const container = document.createElement("div");
-      container.style.position = "absolute";
-      container.style.left = "-9999px";
-      container.style.top = "0";
-      container.style.width = "210mm";
-      container.style.backgroundColor = "white";
-      document.body.appendChild(container);
+      const printWindow = window.open("", "_blank");
+      if (!printWindow) {
+        toast({
+          title: "Hata",
+          description: "Popup penceresi açılamadı. Lütfen popup engelleyiciyi devre dışı bırakın.",
+          variant: "destructive",
+        });
+        return;
+      }
 
-      // Render the report component
+      const container = document.createElement("div");
       const root = createRoot(container);
       
       await new Promise<void>((resolve) => {
@@ -75,62 +73,53 @@ export function PDFExportButton({ className, documentTitle = "Rapor", transactio
             filterInfo={filterInfo}
           />
         );
-        // Wait for render
-        setTimeout(resolve, 500);
+        setTimeout(resolve, 100);
       });
 
-      // Find all pages
-      const pages = container.querySelectorAll(".pdf-page");
+      printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>${documentTitle}</title>
+          <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            body { font-family: Arial, sans-serif; background: white; }
+            .pdf-page { 
+              width: 210mm; 
+              min-height: 297mm; 
+              padding: 15mm; 
+              background: white; 
+              page-break-after: always;
+            }
+            table { width: 100%; border-collapse: collapse; font-size: 10px; }
+            th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }
+            th { background: #f5f5f5; font-weight: bold; }
+            .text-right { text-align: right; }
+            .font-bold { font-weight: bold; }
+            .text-green-600 { color: #16a34a; }
+            .text-red-600 { color: #dc2626; }
+            @media print {
+              body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .pdf-page { page-break-after: always; }
+            }
+          </style>
+        </head>
+        <body>
+          ${container.innerHTML}
+        </body>
+        </html>
+      `);
       
-      if (pages.length === 0) {
-        throw new Error("No pages found to export");
-      }
-
-      // Create PDF
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-      });
-
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-
-      // Capture each page
-      for (let i = 0; i < pages.length; i++) {
-        const page = pages[i] as HTMLElement;
-        
-        const canvas = await html2canvas(page, {
-          scale: 4,
-          useCORS: true,
-          logging: false,
-          backgroundColor: "#ffffff",
-          allowTaint: true,
-          width: page.offsetWidth,
-          height: page.offsetHeight,
-          imageTimeout: 0,
-          removeContainer: true,
-        });
-
-        const imgData = canvas.toDataURL("image/jpeg", 1.0);
-        
-        if (i > 0) {
-          pdf.addPage();
-        }
-
-        // Add image to cover full page
-        pdf.addImage(imgData, "PNG", 0, 0, pageWidth, pageHeight);
-      }
-
-      // Cleanup
-      root.unmount();
-      document.body.removeChild(container);
-
-      // Save PDF
-      pdf.save(`${documentTitle.replace(/\s+/g, '_')}.pdf`);
+      printWindow.document.close();
+      
+      setTimeout(() => {
+        printWindow.print();
+        root.unmount();
+        setIsExporting(false);
+      }, 500);
+      
     } catch (error) {
       console.error("PDF export failed:", error);
-    } finally {
       setIsExporting(false);
     }
   };
