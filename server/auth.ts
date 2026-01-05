@@ -84,18 +84,17 @@ export function setupAuth(app: Express) {
         });
       }
 
-      const { fullName, email, password, companyName, country, city } = validationResult.data;
+      const { username, fullName, email, password, phone, companyName, country, city } = validationResult.data;
+
+      // Kullanıcı adı kontrolü
+      const existingUser = await storage.getUserByUsername(username);
+      if (existingUser) {
+        return res.status(400).json({ message: "Bu kullanıcı adı zaten kullanılıyor." });
+      }
 
       // E-posta kontrolü
       const existingUserByEmail = await storage.getUserByEmail(email);
       if (existingUserByEmail) {
-        return res.status(400).json({ message: "Bu e-posta adresi zaten kullanılıyor." });
-      }
-
-      // E-posta kullanıcı adı olarak kullanılacak
-      const username = email;
-      const existingUser = await storage.getUserByUsername(username);
-      if (existingUser) {
         return res.status(400).json({ message: "Bu e-posta adresi zaten kullanılıyor." });
       }
 
@@ -105,9 +104,20 @@ export function setupAuth(app: Express) {
         password: hashedPassword,
         fullName,
         email,
+        phone: phone || null,
         companyName: companyName || null,
         country,
         city,
+        role: "demo", // Yeni kayıtlar demo rolünde başlar
+      });
+
+      // Admin bildirimi oluştur
+      await storage.createAdminNotification({
+        type: "new_registration",
+        userId: user.id,
+        title: "Yeni Üye Kaydı",
+        message: `${fullName} (${email}) yeni bir hesap oluşturdu. Firma: ${companyName || "Belirtilmedi"}, Konum: ${city}, ${country}, Telefon: ${phone || "Belirtilmedi"}`,
+        isRead: "false",
       });
 
       // Remove password from response

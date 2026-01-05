@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Building2, Lock, User, Mail, Eye, EyeOff, MapPin, Building, Globe } from "lucide-react";
+import { Building2, Lock, User, Mail, Eye, EyeOff, MapPin, Building, Globe, Phone, AtSign } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -44,8 +44,10 @@ export default function AuthPage() {
   
   // Register state
   const [isRegistering, setIsRegistering] = useState(false);
+  const [registerUsername, setRegisterUsername] = useState("");
   const [registerFullName, setRegisterFullName] = useState("");
   const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPhone, setRegisterPhone] = useState("");
   const [registerPassword, setRegisterPassword] = useState("");
   const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
   const [registerCompanyName, setRegisterCompanyName] = useState("");
@@ -56,8 +58,10 @@ export default function AuthPage() {
 
   const registerMutation = useMutation({
     mutationFn: async (data: {
+      username: string;
       fullName: string;
       email: string;
+      phone?: string;
       password: string;
       confirmPassword: string;
       companyName?: string;
@@ -84,8 +88,10 @@ export default function AuthPage() {
   });
 
   const resetRegisterForm = () => {
+    setRegisterUsername("");
     setRegisterFullName("");
     setRegisterEmail("");
+    setRegisterPhone("");
     setRegisterPassword("");
     setRegisterConfirmPassword("");
     setRegisterCompanyName("");
@@ -135,8 +141,10 @@ export default function AuthPage() {
     }
 
     registerMutation.mutate({
+      username: registerUsername,
       fullName: registerFullName,
       email: registerEmail,
+      phone: registerPhone || undefined,
       password: registerPassword,
       confirmPassword: registerConfirmPassword,
       companyName: registerCompanyName || undefined,
@@ -295,6 +303,29 @@ export default function AuthPage() {
               <CardContent>
                 <form onSubmit={handleRegister} className="space-y-4">
                   <div className="space-y-2">
+                    <Label htmlFor="register-username">
+                      Kullanıcı Adı <span className="text-destructive">*</span>
+                    </Label>
+                    <div className="relative">
+                      <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        id="register-username"
+                        type="text"
+                        placeholder="Kullanıcı adınızı belirleyin"
+                        className="pl-10"
+                        value={registerUsername}
+                        onChange={(e) => setRegisterUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                        required
+                        minLength={3}
+                        data-testid="input-register-username"
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Sadece küçük harf, rakam ve alt çizgi kullanılabilir
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
                     <Label htmlFor="register-fullname">
                       Ad Soyad <span className="text-destructive">*</span>
                     </Label>
@@ -313,22 +344,40 @@ export default function AuthPage() {
                     </div>
                   </div>
                   
-                  <div className="space-y-2">
-                    <Label htmlFor="register-email">
-                      E-Posta <span className="text-destructive">*</span>
-                    </Label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="register-email"
-                        type="email"
-                        placeholder="E-posta adresinizi girin"
-                        className="pl-10"
-                        value={registerEmail}
-                        onChange={(e) => setRegisterEmail(e.target.value)}
-                        required
-                        data-testid="input-register-email"
-                      />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="register-email">
+                        E-Posta <span className="text-destructive">*</span>
+                      </Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          id="register-email"
+                          type="email"
+                          placeholder="E-posta adresi"
+                          className="pl-10"
+                          value={registerEmail}
+                          onChange={(e) => setRegisterEmail(e.target.value)}
+                          required
+                          data-testid="input-register-email"
+                        />
+                      </div>
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="register-phone">Telefon</Label>
+                      <div className="relative">
+                        <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          id="register-phone"
+                          type="tel"
+                          placeholder="Telefon numarası"
+                          className="pl-10"
+                          value={registerPhone}
+                          onChange={(e) => setRegisterPhone(e.target.value)}
+                          data-testid="input-register-phone"
+                        />
+                      </div>
                     </div>
                   </div>
                   
