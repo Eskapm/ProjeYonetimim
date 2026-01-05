@@ -1,7 +1,8 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Check, X, Star, Zap, Building2 } from "lucide-react";
+import { Check, X, Star, Zap, Building2, User, Clock, AlertCircle } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 
 interface PlanFeature {
   name: string;
@@ -35,6 +36,8 @@ const features: PlanFeature[] = [
 ];
 
 export default function Pricing() {
+  const { user } = useAuth();
+  
   const renderFeatureValue = (value: boolean | string) => {
     if (typeof value === "boolean") {
       return value ? (
@@ -46,8 +49,110 @@ export default function Pricing() {
     return <span className="text-sm font-medium">{value}</span>;
   };
 
+  const getCurrentPlanInfo = () => {
+    if (!user) return null;
+    
+    switch (user.role) {
+      case "admin":
+        return {
+          name: "Yönetici",
+          description: "Tam yönetici erişimine sahipsiniz.",
+          variant: "default" as const,
+          icon: Building2,
+          color: "text-purple-600"
+        };
+      case "subscriber":
+        return {
+          name: user.subscriptionPlan === "yearly" ? "Yıllık Abone" : user.subscriptionPlan === "monthly" ? "Aylık Abone" : "Abone",
+          description: user.subscriptionEndDate 
+            ? `Aboneliğiniz ${new Date(user.subscriptionEndDate).toLocaleDateString('tr-TR')} tarihine kadar geçerli.`
+            : "Tüm özelliklere erişiminiz var.",
+          variant: "default" as const,
+          icon: Zap,
+          color: "text-primary"
+        };
+      case "demo":
+      default:
+        return {
+          name: "Demo Kullanıcı",
+          description: "1 proje limiti ve sınırlı özellikler. Tüm özelliklere erişmek için abone olun.",
+          variant: "secondary" as const,
+          icon: Clock,
+          color: "text-orange-600"
+        };
+    }
+  };
+
+  const renderCurrentPlanCard = () => {
+    const planInfo = getCurrentPlanInfo();
+    if (!planInfo) return null;
+    
+    const IconComponent = planInfo.icon;
+    
+    return (
+      <Card className="border-2 border-dashed" data-testid="card-current-plan">
+        <CardContent className="py-6">
+          <div className="flex items-center gap-4">
+            <div className={`p-3 rounded-full bg-muted ${planInfo.color}`}>
+              <IconComponent className="h-6 w-6" />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-semibold">Mevcut Planınız:</h3>
+                <Badge variant={planInfo.variant} data-testid="badge-current-plan">
+                  {planInfo.name}
+                </Badge>
+              </div>
+              <p className="text-sm text-muted-foreground mt-1" data-testid="text-plan-description">
+                {planInfo.description}
+              </p>
+            </div>
+            {user?.role === "demo" && (
+              <div className="flex items-center gap-2 text-orange-600">
+                <AlertCircle className="h-5 w-5" />
+                <span className="text-sm font-medium">Yükseltme Öneriliyor</span>
+              </div>
+            )}
+          </div>
+          {user?.subscriptionPlan && user.role === "subscriber" && (
+            <div className="mt-4 pt-4 border-t grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+              <div>
+                <span className="text-muted-foreground">Plan Türü:</span>
+                <p className="font-medium" data-testid="text-subscription-type">
+                  {user.subscriptionPlan === "yearly" ? "Yıllık" : user.subscriptionPlan === "monthly" ? "Aylık" : user.subscriptionPlan}
+                </p>
+              </div>
+              {user.subscriptionStartDate && (
+                <div>
+                  <span className="text-muted-foreground">Başlangıç:</span>
+                  <p className="font-medium" data-testid="text-subscription-start">
+                    {new Date(user.subscriptionStartDate).toLocaleDateString('tr-TR')}
+                  </p>
+                </div>
+              )}
+              {user.subscriptionEndDate && (
+                <div>
+                  <span className="text-muted-foreground">Bitiş:</span>
+                  <p className="font-medium" data-testid="text-subscription-end">
+                    {new Date(user.subscriptionEndDate).toLocaleDateString('tr-TR')}
+                  </p>
+                </div>
+              )}
+              <div>
+                <span className="text-muted-foreground">Durum:</span>
+                <p className="font-medium text-green-600" data-testid="text-subscription-status">Aktif</p>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
   return (
     <div className="space-y-8">
+      {renderCurrentPlanCard()}
+      
       <div className="text-center">
         <h1 className="text-3xl font-bold">Abonelik Planları</h1>
         <p className="text-muted-foreground mt-2">

@@ -344,7 +344,11 @@ export const users = pgTable("users", {
   city: text("city"),
   phone: text("phone"),
   role: text("role").notNull().default("demo"), // admin, subscriber, demo
-  subscriptionExpiresAt: timestamp("subscription_expires_at"),
+  subscriptionPlan: text("subscription_plan"), // monthly, yearly, starter, pro, enterprise
+  subscriptionStartDate: timestamp("subscription_start_date"),
+  subscriptionEndDate: timestamp("subscription_end_date"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   failedAttempts: integer("failed_attempts").default(0), // Başarısız giriş sayısı
   lockedUntil: timestamp("locked_until"), // Hesap kilitleme süresi
   createdAt: timestamp("created_at").defaultNow(),
