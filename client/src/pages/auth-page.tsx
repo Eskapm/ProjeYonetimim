@@ -102,7 +102,7 @@ export default function AuthPage() {
       username: string;
       fullName: string;
       email: string;
-      phone?: string;
+      phone: string;
       password: string;
       confirmPassword: string;
       companyName?: string;
@@ -211,7 +211,7 @@ export default function AuthPage() {
       username: registerUsername,
       fullName: registerFullName,
       email: registerEmail,
-      phone: registerPhone || undefined,
+      phone: registerPhone,
       password: registerPassword,
       confirmPassword: registerConfirmPassword,
       companyName: registerCompanyName || undefined,
@@ -471,7 +471,9 @@ export default function AuthPage() {
                     </div>
                     
                     <div className="space-y-2">
-                      <Label htmlFor="register-phone">Telefon</Label>
+                      <Label htmlFor="register-phone">
+                        Telefon <span className="text-destructive">*</span>
+                      </Label>
                       <div className="relative">
                         <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
@@ -481,6 +483,8 @@ export default function AuthPage() {
                           className="pl-10"
                           value={registerPhone}
                           onChange={(e) => setRegisterPhone(e.target.value)}
+                          required
+                          minLength={10}
                           data-testid="input-register-phone"
                         />
                       </div>

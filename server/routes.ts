@@ -25,14 +25,26 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// Subscriber veya Admin middleware
+// Subscriber veya Admin middleware - tüm kullanıcılar için okuma izni, demo dahil
 function requireSubscriber(req: Request, res: Response, next: NextFunction) {
   if (!req.isAuthenticated()) {
     return res.status(401).send("Giriş yapmanız gerekiyor");
   }
+  // Demo kullanıcılar dahil tüm giriş yapmış kullanıcılar okuyabilir
+  next();
+}
+
+// Yazma işlemleri için middleware - demo kullanıcıları engeller
+function requireWriteAccess(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
   const user = req.user as any;
-  if (user.role !== "admin" && user.role !== "subscriber") {
-    return res.status(403).send("Bu özellik için abonelik gerekiyor");
+  if (user.role === "demo") {
+    return res.status(403).json({ 
+      message: "Demo hesapla veri girişi yapamazsınız. Tam erişim için abonelik satın alın.",
+      upgradeRequired: true
+    });
   }
   next();
 }
@@ -63,7 +75,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/projects", requireSubscriber, async (req, res) => {
+  app.post("/api/projects", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertProjectSchema.parse(req.body);
       const project = await storage.createProject(validatedData);
@@ -76,7 +88,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/projects/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/projects/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertProjectSchema.partial().parse(req.body);
       const project = await storage.updateProject(req.params.id, validatedData);
@@ -92,7 +104,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/projects/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/projects/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteProject(req.params.id);
       if (!success) {
@@ -114,7 +126,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/customers", requireSubscriber, async (req, res) => {
+  app.post("/api/customers", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertCustomerSchema.parse(req.body);
       const customer = await storage.createCustomer(validatedData);
@@ -127,7 +139,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/customers/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertCustomerSchema.partial().parse(req.body);
       const customer = await storage.updateCustomer(req.params.id, validatedData);
@@ -143,7 +155,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/customers/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteCustomer(req.params.id);
       if (!success) {
@@ -165,7 +177,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/subcontractors", requireSubscriber, async (req, res) => {
+  app.post("/api/subcontractors", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertSubcontractorSchema.parse(req.body);
       const subcontractor = await storage.createSubcontractor(validatedData);
@@ -178,7 +190,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/subcontractors/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertSubcontractorSchema.partial().parse(req.body);
       const subcontractor = await storage.updateSubcontractor(req.params.id, validatedData);
@@ -194,7 +206,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/subcontractors/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteSubcontractor(req.params.id);
       if (!success) {
@@ -216,7 +228,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/transactions", requireSubscriber, async (req, res) => {
+  app.post("/api/transactions", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertTransactionSchema.parse(req.body);
       
@@ -273,7 +285,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/transactions/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/transactions/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertTransactionSchema.partial().parse(req.body);
       const currentTransaction = await storage.getTransaction(req.params.id);
@@ -341,7 +353,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/transactions/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/transactions/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteTransaction(req.params.id);
       if (!success) {
@@ -363,7 +375,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/site-diary", requireSubscriber, async (req, res) => {
+  app.post("/api/site-diary", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertSiteDiarySchema.parse(req.body);
       
@@ -396,7 +408,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/site-diary/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/site-diary/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertSiteDiarySchema.partial().parse(req.body);
       const entry = await storage.updateSiteDiaryEntry(req.params.id, validatedData);
@@ -412,7 +424,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/site-diary/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/site-diary/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteSiteDiaryEntry(req.params.id);
       if (!success) {
@@ -461,7 +473,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   }
 
-  app.post("/api/timesheets", requireSubscriber, async (req, res) => {
+  app.post("/api/timesheets", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertTimesheetSchema.parse(req.body);
       const timesheet = await storage.createTimesheet(validatedData);
@@ -478,7 +490,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/timesheets/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/timesheets/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       // Get original timesheet to know old project/date
       const originalTimesheet = await storage.getTimesheet(req.params.id);
@@ -507,7 +519,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/timesheets/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/timesheets/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       // Get timesheet before deleting to know project/date
       const timesheet = await storage.getTimesheet(req.params.id);
@@ -555,7 +567,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/invoices", requireSubscriber, async (req, res) => {
+  app.post("/api/invoices", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertInvoiceSchema.parse(req.body);
       
@@ -609,7 +621,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/invoices/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/invoices/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertInvoiceSchema.partial().parse(req.body);
       
@@ -642,7 +654,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/invoices/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/invoices/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteInvoice(req.params.id);
       if (!success) {
@@ -664,7 +676,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/tasks", requireSubscriber, async (req, res) => {
+  app.post("/api/tasks", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertTaskSchema.parse(req.body);
       const task = await storage.createTask(validatedData);
@@ -679,7 +691,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/tasks/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/tasks/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertTaskSchema.partial().parse(req.body);
       const task = await storage.updateTask(req.params.id, validatedData);
@@ -695,7 +707,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/tasks/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/tasks/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteTask(req.params.id);
       if (!success) {
@@ -750,7 +762,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments", requireSubscriber, async (req, res) => {
+  app.post("/api/progress-payments", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertProgressPaymentSchema.parse(req.body);
       const payment = await storage.createProgressPayment(validatedData);
@@ -774,7 +786,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/progress-payments/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertProgressPaymentSchema.partial().parse(req.body);
       
@@ -820,7 +832,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Hakediş onaylandığında otomatik gelir/gider işlemi oluştur
-  app.post("/api/progress-payments/:id/approve", requireSubscriber, async (req, res) => {
+  app.post("/api/progress-payments/:id/approve", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const payment = await storage.getProgressPayment(req.params.id);
       if (!payment) {
@@ -917,7 +929,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/progress-payments/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       // Hakediş silinmeden önce bağlı transaction'ları al
       const payment = await storage.getProgressPayment(req.params.id);
@@ -953,7 +965,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments/:paymentId/line-items", requireSubscriber, async (req, res) => {
+  app.post("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertProgressPaymentLineItemSchema.parse({
         ...req.body,
@@ -969,7 +981,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments/:paymentId/line-items/bulk", requireSubscriber, async (req, res) => {
+  app.post("/api/progress-payments/:paymentId/line-items/bulk", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const { items } = req.body;
       if (!Array.isArray(items)) {
@@ -995,7 +1007,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/progress-payments/:paymentId/line-items", requireSubscriber, async (req, res) => {
+  app.delete("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       await storage.deleteProgressPaymentLineItemsByPayment(req.params.paymentId);
       res.sendStatus(204);
@@ -1027,7 +1039,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/budget-items", requireSubscriber, async (req, res) => {
+  app.post("/api/budget-items", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertBudgetItemSchema.parse(req.body);
       const item = await storage.createBudgetItem(validatedData);
@@ -1040,7 +1052,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/budget-items/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/budget-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertBudgetItemSchema.partial().parse(req.body);
       const item = await storage.updateBudgetItem(req.params.id, validatedData);
@@ -1056,7 +1068,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/budget-items/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/budget-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteBudgetItem(req.params.id);
       if (!success) {
@@ -1090,7 +1102,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/contracts", requireSubscriber, async (req, res) => {
+  app.post("/api/contracts", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertContractSchema.parse(req.body);
       const contract = await storage.createContract(validatedData);
@@ -1103,7 +1115,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/contracts/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/contracts/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertContractSchema.partial().parse(req.body);
       const contract = await storage.updateContract(req.params.id, validatedData);
@@ -1119,7 +1131,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/contracts/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/contracts/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteContract(req.params.id);
       if (!success) {
@@ -1141,7 +1153,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/contracts/:contractId/line-items", requireSubscriber, async (req, res) => {
+  app.post("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertContractLineItemSchema.parse({
         ...req.body,
@@ -1157,7 +1169,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/contract-line-items/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertContractLineItemSchema.partial().parse(req.body);
       const item = await storage.updateContractLineItem(req.params.id, validatedData);
@@ -1173,7 +1185,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/contract-line-items/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteContractLineItem(req.params.id);
       if (!success) {
@@ -1185,7 +1197,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/contracts/:contractId/line-items", requireSubscriber, async (req, res) => {
+  app.delete("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       await storage.deleteContractLineItemsByContract(req.params.contractId);
       res.sendStatus(204);
@@ -1216,7 +1228,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/payment-plans", requireSubscriber, async (req, res) => {
+  app.post("/api/payment-plans", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertPaymentPlanSchema.parse(req.body);
       const plan = await storage.createPaymentPlan(validatedData);
@@ -1229,7 +1241,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/payment-plans/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertPaymentPlanSchema.partial().parse(req.body);
       const plan = await storage.updatePaymentPlan(req.params.id, validatedData);
@@ -1245,7 +1257,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/payment-plans/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deletePaymentPlan(req.params.id);
       if (!success) {
@@ -1280,7 +1292,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/documents", requireSubscriber, async (req, res) => {
+  app.post("/api/documents", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertDocumentSchema.parse(req.body);
       const doc = await storage.createDocument(validatedData);
@@ -1293,7 +1305,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/documents/:id", requireSubscriber, async (req, res) => {
+  app.patch("/api/documents/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const validatedData = insertDocumentSchema.partial().parse(req.body);
       const doc = await storage.updateDocument(req.params.id, validatedData);
@@ -1309,7 +1321,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/documents/:id", requireSubscriber, async (req, res) => {
+  app.delete("/api/documents/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
       const success = await storage.deleteDocument(req.params.id);
       if (!success) {

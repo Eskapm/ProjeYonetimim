@@ -397,7 +397,7 @@ export const registerUserSchema = z.object({
   username: z.string().min(3, "Kullanıcı adı en az 3 karakter olmalıdır").regex(/^[a-zA-Z0-9_]+$/, "Kullanıcı adı sadece harf, rakam ve alt çizgi içerebilir"),
   fullName: z.string().min(2, "Ad Soyad en az 2 karakter olmalıdır"),
   email: z.string().email("Geçerli bir e-posta adresi girin"),
-  phone: z.string().optional(),
+  phone: z.string().min(10, "Telefon numarası en az 10 karakter olmalıdır"),
   password: passwordSchema,
   confirmPassword: z.string(),
   companyName: z.string().optional(),
