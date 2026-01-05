@@ -66,14 +66,13 @@ export default function AuthPage() {
   const [usernameStatus, setUsernameStatus] = useState<{
     available: boolean | null;
     message: string;
-    suggestions: string[];
     checking: boolean;
-  }>({ available: null, message: "", suggestions: [], checking: false });
+  }>({ available: null, message: "", checking: false });
 
   // Kullanıcı adı kontrolü - debounce ile
   useEffect(() => {
     if (registerUsername.length < 3) {
-      setUsernameStatus({ available: null, message: "", suggestions: [], checking: false });
+      setUsernameStatus({ available: null, message: "", checking: false });
       return;
     }
 
@@ -86,11 +85,10 @@ export default function AuthPage() {
         setUsernameStatus({
           available: data.available,
           message: data.message,
-          suggestions: data.suggestions || [],
           checking: false
         });
       } catch (error) {
-        setUsernameStatus({ available: null, message: "Kontrol edilemedi", suggestions: [], checking: false });
+        setUsernameStatus({ available: null, message: "Kontrol edilemedi", checking: false });
       }
     }, 500);
 
@@ -402,29 +400,7 @@ export default function AuthPage() {
                       Harf, rakam ve alt çizgi kullanılabilir
                     </p>
                     {usernameStatus.available === false && usernameStatus.message && (
-                      <div className="text-xs space-y-2">
-                        <p className="text-destructive">{usernameStatus.message}</p>
-                        {usernameStatus.suggestions.length > 0 && (
-                          <div className="space-y-1">
-                            <p className="text-muted-foreground">Önerilen kullanıcı adları:</p>
-                            <div className="flex flex-wrap gap-1">
-                              {usernameStatus.suggestions.map((suggestion) => (
-                                <Button
-                                  key={suggestion}
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-6 text-xs"
-                                  onClick={() => setRegisterUsername(suggestion)}
-                                  data-testid={`button-username-suggestion-${suggestion}`}
-                                >
-                                  {suggestion}
-                                </Button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                      <p className="text-xs text-destructive">{usernameStatus.message}</p>
                     )}
                     {usernameStatus.available === true && (
                       <p className="text-xs text-green-600">{usernameStatus.message}</p>

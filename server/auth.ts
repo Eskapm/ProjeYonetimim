@@ -209,7 +209,7 @@ export function setupAuth(app: Express) {
     res.json(userWithoutPassword);
   });
 
-  // Kullanıcı adı kontrolü ve öneri
+  // Kullanıcı adı kontrolü
   app.get("/api/check-username/:username", async (req, res) => {
     try {
       const { username } = req.params;
@@ -221,24 +221,9 @@ export function setupAuth(app: Express) {
       const existingUser = await storage.getUserByUsername(username);
       
       if (existingUser) {
-        // Kullanıcı adı mevcut, öneriler oluştur
-        const suggestions: string[] = [];
-        const baseUsername = username.replace(/[0-9]+$/, ''); // Sondaki rakamları kaldır
-        
-        // Rakam ekleyerek öneriler oluştur
-        for (let i = 1; i <= 5; i++) {
-          const suggestion = `${baseUsername}${Math.floor(Math.random() * 900) + 100}`;
-          const exists = await storage.getUserByUsername(suggestion);
-          if (!exists && !suggestions.includes(suggestion)) {
-            suggestions.push(suggestion);
-            if (suggestions.length >= 3) break;
-          }
-        }
-        
         return res.json({
           available: false,
-          message: "Bu kullanıcı adı zaten kullanılıyor.",
-          suggestions
+          message: "Bu kullanıcı adı zaten kullanılıyor. Lütfen farklı bir kullanıcı adı seçin."
         });
       }
 
