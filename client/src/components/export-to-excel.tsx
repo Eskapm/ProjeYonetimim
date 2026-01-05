@@ -1,7 +1,9 @@
 import { Button } from "@/components/ui/button";
-import { FileSpreadsheet } from "lucide-react";
+import { FileSpreadsheet, Lock } from "lucide-react";
 import * as XLSX from "xlsx";
 import { format } from "date-fns";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
 
 interface ExportToExcelProps {
   data: any[];
@@ -12,7 +14,22 @@ interface ExportToExcelProps {
 }
 
 export function ExportToExcel({ data, filename, sheetName = "Sayfa1", documentTitle, testId }: ExportToExcelProps) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  
+  const isDemo = user?.role === "demo";
+
   const handleExport = () => {
+    // Demo kullanıcılar için Excel export engeli
+    if (isDemo) {
+      toast({
+        title: "Abonelik Gerekli",
+        description: "Excel'e aktarma özelliği sadece aboneler için kullanılabilir. Tam erişim için abonelik satın alın.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
     if (!data || data.length === 0) {
       alert("Dışa aktarılacak veri yok");
       return;
@@ -78,7 +95,11 @@ export function ExportToExcel({ data, filename, sheetName = "Sayfa1", documentTi
       data-testid={testId || "button-export-excel"}
       className="no-print"
     >
-      <FileSpreadsheet className="h-4 w-4 mr-2" />
+      {isDemo ? (
+        <Lock className="h-4 w-4 mr-2" />
+      ) : (
+        <FileSpreadsheet className="h-4 w-4 mr-2" />
+      )}
       Excel'e Aktar
     </Button>
   );

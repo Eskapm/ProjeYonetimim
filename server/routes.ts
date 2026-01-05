@@ -34,7 +34,7 @@ function requireSubscriber(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// Yazma işlemleri için middleware - demo kullanıcıları engeller
+// Yazma işlemleri için middleware - demo kullanıcıları tamamen engeller
 function requireWriteAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.isAuthenticated()) {
     return res.status(401).send("Giriş yapmanız gerekiyor");
@@ -42,10 +42,24 @@ function requireWriteAccess(req: Request, res: Response, next: NextFunction) {
   const user = req.user as any;
   if (user.role === "demo") {
     return res.status(403).json({ 
-      message: "Demo hesapla veri girişi yapamazsınız. Tam erişim için abonelik satın alın.",
+      message: "Demo hesapla bu işlemi yapamazsınız. Tam erişim için abonelik satın alın.",
       upgradeRequired: true
     });
   }
+  next();
+}
+
+// Demo kullanıcılar için sınırlı yazma erişimi (1 proje + o proje için gelir/gider)
+async function requireDemoLimitedWrite(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  const user = req.user as any;
+  // Admin ve subscriber'lar için sınırsız erişim
+  if (user.role === "admin" || user.role === "subscriber") {
+    return next();
+  }
+  // Demo kullanıcılar için izin ver (limit kontrolü route içinde yapılacak)
   next();
 }
 
@@ -56,6 +70,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Project routes - Sadece aboneler ve adminler erişebilir
   app.get("/api/projects", requireSubscriber, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar sadece kendi projelerini görebilir
+      if (user.role === "demo") {
+        const projects = await storage.getProjectsByUserId(user.id);
+        return res.json(projects);
+      }
+      
       const projects = await storage.getProjects();
       res.json(projects);
     } catch (error) {
@@ -65,20 +87,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/projects/:id", requireSubscriber, async (req, res) => {
     try {
+      const user = req.user as any;
       const project = await storage.getProject(req.params.id);
       if (!project) {
         return res.status(404).send("Proje bulunamadı");
       }
+      
+      // Demo kullanıcılar sadece kendi projelerine erişebilir
+      if (user.role === "demo" && project.createdBy !== user.id) {
+        return res.status(403).json({
+          message: "Demo hesapla bu projeye erişemezsiniz.",
+          upgradeRequired: true
+        });
+      }
+      
       res.json(project);
     } catch (error) {
       res.status(500).send("Proje yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/projects", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/projects", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için 1 proje limiti kontrolü
+      if (user.role === "demo") {
+        const existingProjects = await storage.getProjectsByUserId(user.id);
+        if (existingProjects.length >= 1) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece 1 proje oluşturabilirsiniz. Daha fazla proje için abonelik satın alın.",
+            upgradeRequired: true,
+            limitType: "project"
+          });
+        }
+      }
+      
       const validatedData = insertProjectSchema.parse(req.body);
-      const project = await storage.createProject(validatedData);
+      // Projeye kullanıcı ID'si ekle
+      const projectData = { ...validatedData, createdBy: user.id };
+      const project = await storage.createProject(projectData);
       res.status(201).json(project);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -221,16 +269,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Transaction routes
   app.get("/api/transactions", requireSubscriber, async (req, res) => {
     try {
+      const user = req.user as any;
       const transactions = await storage.getTransactions();
+      
+      // Demo kullanıcılar sadece kendi projelerine ait işlemleri görebilir
+      if (user.role === "demo") {
+        const userProjects = await storage.getProjectsByUserId(user.id);
+        const userProjectIds = userProjects.map(p => p.id);
+        const filteredTransactions = transactions.filter(t => 
+          t.projectId && userProjectIds.includes(t.projectId)
+        );
+        return res.json(filteredTransactions);
+      }
+      
       res.json(transactions);
     } catch (error) {
       res.status(500).send("İşlemler yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/transactions", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/transactions", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertTransactionSchema.parse(req.body);
+      
+      // Demo kullanıcılar sadece kendi projelerine işlem ekleyebilir
+      if (user.role === "demo") {
+        if (!validatedData.projectId) {
+          return res.status(403).json({
+            message: "Demo hesapla proje seçmeden işlem ekleyemezsiniz.",
+            upgradeRequired: true
+          });
+        }
+        const project = await storage.getProject(validatedData.projectId);
+        if (!project || project.createdBy !== user.id) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece kendi projenize işlem ekleyebilirsiniz.",
+            upgradeRequired: true
+          });
+        }
+      }
       
       // Fatura numarası mükerrer kontrolü
       if (validatedData.invoiceNumber) {
@@ -285,13 +363,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/transactions/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertTransactionSchema.partial().parse(req.body);
       const currentTransaction = await storage.getTransaction(req.params.id);
       
       if (!currentTransaction) {
         return res.status(404).send("İşlem bulunamadı");
+      }
+      
+      // Demo kullanıcılar sadece kendi projelerine ait işlemleri düzenleyebilir
+      if (user.role === "demo") {
+        // Mevcut işlem projeli olmalı
+        if (!currentTransaction.projectId) {
+          return res.status(403).json({
+            message: "Demo hesapla projesiz işlemleri düzenleyemezsiniz.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Mevcut proje sahiplik kontrolü
+        const currentProject = await storage.getProject(currentTransaction.projectId);
+        if (!currentProject || currentProject.createdBy !== user.id) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece kendi projenizin işlemlerini düzenleyebilirsiniz.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Demo kullanıcı projectId'yi null yapamaz veya başka projeye atayamaz
+        if (validatedData.projectId === null) {
+          return res.status(403).json({
+            message: "Demo hesapla proje bağlantısını kaldıramazsınız.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Eğer projectId değişiyorsa, yeni proje de sahip olmalı
+        if (validatedData.projectId && validatedData.projectId !== currentTransaction.projectId) {
+          const newProject = await storage.getProject(validatedData.projectId);
+          if (!newProject || newProject.createdBy !== user.id) {
+            return res.status(403).json({
+              message: "Demo hesapla işlemi başka bir projeye taşıyamazsınız.",
+              upgradeRequired: true
+            });
+          }
+        }
       }
       
       // Fatura numarası mükerrer kontrolü - sadece fatura numarası DEĞİŞİYORSA kontrol et
@@ -353,8 +471,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/transactions/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      const transaction = await storage.getTransaction(req.params.id);
+      
+      if (!transaction) {
+        return res.status(404).send("İşlem bulunamadı");
+      }
+      
+      // Demo kullanıcılar sadece kendi projelerine ait işlemleri silebilir
+      if (user.role === "demo") {
+        if (!transaction.projectId) {
+          return res.status(403).json({
+            message: "Demo hesapla projesiz işlemleri silemezsiniz.",
+            upgradeRequired: true
+          });
+        }
+        const project = await storage.getProject(transaction.projectId);
+        if (!project || project.createdBy !== user.id) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece kendi projenizin işlemlerini silebilirsiniz.",
+            upgradeRequired: true
+          });
+        }
+      }
+      
       const success = await storage.deleteTransaction(req.params.id);
       if (!success) {
         return res.status(404).send("İşlem bulunamadı");

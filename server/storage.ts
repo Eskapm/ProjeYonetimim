@@ -87,7 +87,8 @@ export interface IStorage {
   // Project methods
   getProjects(): Promise<Project[]>;
   getProject(id: string): Promise<Project | undefined>;
-  createProject(project: InsertProject): Promise<Project>;
+  getProjectsByUserId(userId: string): Promise<Project[]>;
+  createProject(project: InsertProject & { createdBy?: string }): Promise<Project>;
   updateProject(id: string, project: Partial<InsertProject>): Promise<Project | undefined>;
   deleteProject(id: string): Promise<boolean>;
 
@@ -303,7 +304,11 @@ export class DatabaseStorage implements IStorage {
     return project;
   }
 
-  async createProject(project: InsertProject): Promise<Project> {
+  async getProjectsByUserId(userId: string): Promise<Project[]> {
+    return await db.select().from(projects).where(eq(projects.createdBy, userId));
+  }
+
+  async createProject(project: InsertProject & { createdBy?: string }): Promise<Project> {
     const [newProject] = await db.insert(projects).values(project).returning();
     return newProject;
   }

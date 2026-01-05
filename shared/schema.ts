@@ -98,12 +98,14 @@ export const projects = pgTable("projects", {
   profitMargin: decimal("profit_margin", { precision: 5, scale: 2 }),
   advancePayment: decimal("advance_payment", { precision: 15, scale: 2 }).default("0"),
   advanceDeductionRate: decimal("advance_deduction_rate", { precision: 5, scale: 2 }).default("0"),
+  createdBy: varchar("created_by"), // Projeyi oluşturan kullanıcı ID'si
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const insertProjectSchema = createInsertSchema(projects).omit({
   id: true,
   createdAt: true,
+  createdBy: true,
 });
 
 export type InsertProject = z.infer<typeof insertProjectSchema>;

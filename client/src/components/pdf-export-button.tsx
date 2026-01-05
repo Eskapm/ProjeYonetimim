@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@/components/ui/button";
-import { FileText, Loader2 } from "lucide-react";
+import { FileText, Loader2, Lock } from "lucide-react";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { PrintableTransactionsReport } from "./printable-transactions-report";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
 
 interface TransactionData {
   id: string;
@@ -29,8 +31,22 @@ interface PDFExportButtonProps {
 
 export function PDFExportButton({ className, documentTitle = "Rapor", transactions, filterInfo }: PDFExportButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
+  const { user } = useAuth();
+  const { toast } = useToast();
+  
+  const isDemo = user?.role === "demo";
 
   const handlePDFExport = async () => {
+    // Demo kullanıcılar için PDF export engeli
+    if (isDemo) {
+      toast({
+        title: "Abonelik Gerekli",
+        description: "PDF indirme özelliği sadece aboneler için kullanılabilir. Tam erişim için abonelik satın alın.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
     if (transactions.length === 0) {
       console.log("No transactions to export");
       return;
@@ -132,6 +148,11 @@ export function PDFExportButton({ className, documentTitle = "Rapor", transactio
         <>
           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
           Hazırlanıyor...
+        </>
+      ) : isDemo ? (
+        <>
+          <Lock className="h-4 w-4 mr-2" />
+          PDF İndir
         </>
       ) : (
         <>

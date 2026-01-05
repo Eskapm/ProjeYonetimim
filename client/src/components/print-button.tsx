@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@/components/ui/button";
-import { Printer, Loader2 } from "lucide-react";
+import { Printer, Loader2, Lock } from "lucide-react";
 import { PrintableTransactionsReport } from "./printable-transactions-report";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
 
 interface TransactionData {
   id: string;
@@ -27,8 +29,22 @@ interface PrintButtonProps {
 
 export function PrintButton({ className, documentTitle = "Rapor", transactions, filterInfo }: PrintButtonProps) {
   const [isPreparing, setIsPreparing] = useState(false);
+  const { user } = useAuth();
+  const { toast } = useToast();
+  
+  const isDemo = user?.role === "demo";
 
   const handlePrint = async () => {
+    // Demo kullanıcılar için yazdırma engeli
+    if (isDemo) {
+      toast({
+        title: "Abonelik Gerekli",
+        description: "Yazdırma özelliği sadece aboneler için kullanılabilir. Tam erişim için abonelik satın alın.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
     if (!transactions || transactions.length === 0) {
       window.print();
       return;
@@ -124,6 +140,11 @@ export function PrintButton({ className, documentTitle = "Rapor", transactions, 
         <>
           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
           Hazırlanıyor...
+        </>
+      ) : isDemo ? (
+        <>
+          <Lock className="h-4 w-4 mr-2" />
+          Yazdır
         </>
       ) : (
         <>
