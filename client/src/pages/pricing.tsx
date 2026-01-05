@@ -61,16 +61,23 @@ export default function Pricing() {
           icon: Building2,
           color: "text-purple-600"
         };
-      case "subscriber":
+      case "subscriber": {
+        const planNames: Record<string, string> = {
+          starter: "Starter",
+          pro: "Pro", 
+          enterprise: "Enterprise"
+        };
+        const planName = user.subscriptionPlan ? (planNames[user.subscriptionPlan] || user.subscriptionPlan) : "Abone";
         return {
-          name: user.subscriptionPlan === "yearly" ? "Yıllık Abone" : user.subscriptionPlan === "monthly" ? "Aylık Abone" : "Abone",
+          name: planName,
           description: user.subscriptionEndDate 
             ? `Aboneliğiniz ${new Date(user.subscriptionEndDate).toLocaleDateString('tr-TR')} tarihine kadar geçerli.`
             : "Tüm özelliklere erişiminiz var.",
           variant: "default" as const,
-          icon: Zap,
-          color: "text-primary"
+          icon: user.subscriptionPlan === "enterprise" ? Building2 : user.subscriptionPlan === "pro" ? Zap : Star,
+          color: user.subscriptionPlan === "enterprise" ? "text-purple-600" : user.subscriptionPlan === "pro" ? "text-primary" : "text-blue-600"
         };
+      }
       case "demo":
       default:
         return {
