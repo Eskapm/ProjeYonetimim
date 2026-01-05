@@ -209,6 +209,46 @@ export function setupAuth(app: Express) {
     res.json(userWithoutPassword);
   });
 
+  // Kullanıcı adı kontrolü ve öneri
+  app.get("/api/check-username/:username", async (req, res) => {
+    try {
+      const { username } = req.params;
+      
+      if (!username || username.length < 3) {
+        return res.json({ available: false, message: "Kullanıcı adı en az 3 karakter olmalı." });
+      }
+
+      const existingUser = await storage.getUserByUsername(username);
+      
+      if (existingUser) {
+        // Kullanıcı adı mevcut, öneriler oluştur
+        const suggestions: string[] = [];
+        const baseUsername = username.replace(/[0-9]+$/, ''); // Sondaki rakamları kaldır
+        
+        // Rakam ekleyerek öneriler oluştur
+        for (let i = 1; i <= 5; i++) {
+          const suggestion = `${baseUsername}${Math.floor(Math.random() * 900) + 100}`;
+          const exists = await storage.getUserByUsername(suggestion);
+          if (!exists && !suggestions.includes(suggestion)) {
+            suggestions.push(suggestion);
+            if (suggestions.length >= 3) break;
+          }
+        }
+        
+        return res.json({
+          available: false,
+          message: "Bu kullanıcı adı zaten kullanılıyor.",
+          suggestions
+        });
+      }
+
+      res.json({ available: true, message: "Kullanıcı adı uygun." });
+    } catch (error) {
+      console.error("Username check error:", error);
+      res.status(500).json({ available: false, message: "Kontrol sırasında hata oluştu." });
+    }
+  });
+
   // Şifre sıfırlama token oluştur
   app.post("/api/auth/forgot-password", async (req, res) => {
     try {

@@ -63,6 +63,39 @@ export default function AuthPage() {
   const [registerCity, setRegisterCity] = useState("");
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showRegisterConfirmPassword, setShowRegisterConfirmPassword] = useState(false);
+  const [usernameStatus, setUsernameStatus] = useState<{
+    available: boolean | null;
+    message: string;
+    suggestions: string[];
+    checking: boolean;
+  }>({ available: null, message: "", suggestions: [], checking: false });
+
+  // Kullanıcı adı kontrolü - debounce ile
+  useEffect(() => {
+    if (registerUsername.length < 3) {
+      setUsernameStatus({ available: null, message: "", suggestions: [], checking: false });
+      return;
+    }
+
+    setUsernameStatus(prev => ({ ...prev, checking: true }));
+    
+    const timeoutId = setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/check-username/${encodeURIComponent(registerUsername)}`);
+        const data = await response.json();
+        setUsernameStatus({
+          available: data.available,
+          message: data.message,
+          suggestions: data.suggestions || [],
+          checking: false
+        });
+      } catch (error) {
+        setUsernameStatus({ available: null, message: "Kontrol edilemedi", suggestions: [], checking: false });
+      }
+    }, 500);
+
+    return () => clearTimeout(timeoutId);
+  }, [registerUsername]);
 
   const registerMutation = useMutation({
     mutationFn: async (data: {
@@ -346,17 +379,56 @@ export default function AuthPage() {
                         id="register-username"
                         type="text"
                         placeholder="Kullanıcı adınızı belirleyin"
-                        className="pl-10"
+                        className={`pl-10 pr-10 ${usernameStatus.available === false ? 'border-destructive' : usernameStatus.available === true ? 'border-green-500' : ''}`}
                         value={registerUsername}
                         onChange={(e) => setRegisterUsername(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
                         required
                         minLength={3}
                         data-testid="input-register-username"
                       />
+                      {registerUsername.length >= 3 && (
+                        <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                          {usernameStatus.checking ? (
+                            <div className="h-4 w-4 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin" />
+                          ) : usernameStatus.available === true ? (
+                            <Check className="h-4 w-4 text-green-600" />
+                          ) : usernameStatus.available === false ? (
+                            <X className="h-4 w-4 text-destructive" />
+                          ) : null}
+                        </div>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Harf, rakam ve alt çizgi kullanılabilir
                     </p>
+                    {usernameStatus.available === false && usernameStatus.message && (
+                      <div className="text-xs space-y-2">
+                        <p className="text-destructive">{usernameStatus.message}</p>
+                        {usernameStatus.suggestions.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-muted-foreground">Önerilen kullanıcı adları:</p>
+                            <div className="flex flex-wrap gap-1">
+                              {usernameStatus.suggestions.map((suggestion) => (
+                                <Button
+                                  key={suggestion}
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-6 text-xs"
+                                  onClick={() => setRegisterUsername(suggestion)}
+                                  data-testid={`button-username-suggestion-${suggestion}`}
+                                >
+                                  {suggestion}
+                                </Button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {usernameStatus.available === true && (
+                      <p className="text-xs text-green-600">{usernameStatus.message}</p>
+                    )}
                   </div>
 
                   <div className="space-y-2">
@@ -569,7 +641,7 @@ export default function AuthPage() {
                   <Button
                     type="submit"
                     className="w-full"
-                    disabled={registerMutation.isPending || !isPasswordValid || !passwordsMatch}
+                    disabled={registerMutation.isPending || !isPasswordValid || !passwordsMatch || usernameStatus.available === false || usernameStatus.checking}
                     data-testid="button-register-submit"
                   >
                     {registerMutation.isPending ? "Kayıt yapılıyor..." : "Kayıt Ol"}
