@@ -33,6 +33,8 @@ import {
   type InsertPaymentPlan,
   type Document,
   type InsertDocument,
+  type AdminNotification,
+  type InsertAdminNotification,
   users,
   projects,
   customers,
@@ -49,6 +51,7 @@ import {
   contractLineItems,
   paymentPlans,
   documents,
+  adminNotifications,
 } from "@shared/schema";
 import session, { type Store } from "express-session";
 import createMemoryStore from "memorystore";
@@ -60,7 +63,17 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
+  getUsers(): Promise<User[]>;
   createUser(user: InsertUser): Promise<User>;
+  updateUser(id: string, user: Partial<InsertUser>): Promise<User | undefined>;
+  deleteUser(id: string): Promise<boolean>;
+
+  // Admin Notification methods
+  getAdminNotifications(): Promise<AdminNotification[]>;
+  getUnreadAdminNotifications(): Promise<AdminNotification[]>;
+  createAdminNotification(notification: InsertAdminNotification): Promise<AdminNotification>;
+  markNotificationAsRead(id: string): Promise<AdminNotification | undefined>;
+  deleteAdminNotification(id: string): Promise<boolean>;
 
   // Project methods
   getProjects(): Promise<Project[]>;
@@ -205,6 +218,47 @@ export class DatabaseStorage implements IStorage {
   async createUser(insertUser: InsertUser): Promise<User> {
     const [user] = await db.insert(users).values(insertUser).returning();
     return user;
+  }
+
+  async getUsers(): Promise<User[]> {
+    return await db.select().from(users);
+  }
+
+  async updateUser(id: string, user: Partial<InsertUser>): Promise<User | undefined> {
+    const [updated] = await db.update(users).set(user).where(eq(users.id, id)).returning();
+    return updated;
+  }
+
+  async deleteUser(id: string): Promise<boolean> {
+    const result = await db.delete(users).where(eq(users.id, id));
+    return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  // Admin Notification methods
+  async getAdminNotifications(): Promise<AdminNotification[]> {
+    return await db.select().from(adminNotifications);
+  }
+
+  async getUnreadAdminNotifications(): Promise<AdminNotification[]> {
+    return await db.select().from(adminNotifications).where(eq(adminNotifications.isRead, "false"));
+  }
+
+  async createAdminNotification(notification: InsertAdminNotification): Promise<AdminNotification> {
+    const [newNotification] = await db.insert(adminNotifications).values(notification).returning();
+    return newNotification;
+  }
+
+  async markNotificationAsRead(id: string): Promise<AdminNotification | undefined> {
+    const [updated] = await db.update(adminNotifications)
+      .set({ isRead: "true", readAt: new Date() })
+      .where(eq(adminNotifications.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteAdminNotification(id: string): Promise<boolean> {
+    const result = await db.delete(adminNotifications).where(eq(adminNotifications.id, id));
+    return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Project methods

@@ -328,6 +328,9 @@ export const insertBudgetItemSchema = createInsertSchema(budgetItems).omit({
 export type InsertBudgetItem = z.infer<typeof insertBudgetItemSchema>;
 export type BudgetItem = typeof budgetItems.$inferSelect;
 
+// Kullanıcı rolleri
+export const userRoleEnum = ["admin", "subscriber", "demo"] as const;
+
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),
@@ -337,6 +340,9 @@ export const users = pgTable("users", {
   companyName: text("company_name"),
   country: text("country"),
   city: text("city"),
+  phone: text("phone"),
+  role: text("role").notNull().default("demo"), // admin, subscriber, demo
+  subscriptionExpiresAt: timestamp("subscription_expires_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -348,6 +354,8 @@ export const insertUserSchema = createInsertSchema(users).pick({
   companyName: true,
   country: true,
   city: true,
+  phone: true,
+  role: true,
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -358,8 +366,10 @@ export type PublicUser = Omit<User, "password">;
 
 // Kayıt formu için genişletilmiş şema
 export const registerUserSchema = z.object({
+  username: z.string().min(3, "Kullanıcı adı en az 3 karakter olmalıdır").regex(/^[a-zA-Z0-9_]+$/, "Kullanıcı adı sadece harf, rakam ve alt çizgi içerebilir"),
   fullName: z.string().min(2, "Ad Soyad en az 2 karakter olmalıdır"),
   email: z.string().email("Geçerli bir e-posta adresi girin"),
+  phone: z.string().optional(),
   password: z.string().min(6, "Şifre en az 6 karakter olmalıdır"),
   confirmPassword: z.string(),
   companyName: z.string().optional(),
@@ -371,6 +381,33 @@ export const registerUserSchema = z.object({
 });
 
 export type RegisterUser = z.infer<typeof registerUserSchema>;
+
+// Admin bildirimleri tablosu (yeni kayıtlar için)
+export const adminNotifications = pgTable("admin_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull().default("new_registration"), // new_registration, subscription_request, etc.
+  userId: varchar("user_id").notNull(),
+  title: text("title").notNull(),
+  message: text("message"),
+  isRead: text("is_read").notNull().default("false"),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertAdminNotificationSchema = createInsertSchema(adminNotifications).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
+export type AdminNotification = typeof adminNotifications.$inferSelect;
+
+// Modül erişim haritası
+export const moduleAccessMap = {
+  demo: ["dashboard", "profile"], // Demo kullanıcılar sadece gösterge paneli ve profil görebilir
+  subscriber: ["dashboard", "projects", "transactions", "invoices", "customers", "subcontractors", "contracts", "progress-payments", "budget", "tasks", "timesheets", "site-diary", "reports", "profile"],
+  admin: ["dashboard", "projects", "transactions", "invoices", "customers", "subcontractors", "contracts", "progress-payments", "budget", "tasks", "timesheets", "site-diary", "reports", "profile", "admin", "users"],
+} as const;
 
 // Puantaj (Günlük işçi çalışma kayıtları) tablosu
 export const timesheets = pgTable("timesheets", {
