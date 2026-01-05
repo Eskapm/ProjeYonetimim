@@ -348,14 +348,14 @@ export default function AuthPage() {
                         placeholder="Kullanıcı adınızı belirleyin"
                         className="pl-10"
                         value={registerUsername}
-                        onChange={(e) => setRegisterUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                        onChange={(e) => setRegisterUsername(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
                         required
                         minLength={3}
                         data-testid="input-register-username"
                       />
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Sadece küçük harf, rakam ve alt çizgi kullanılabilir
+                      Harf, rakam ve alt çizgi kullanılabilir
                     </p>
                   </div>
 
