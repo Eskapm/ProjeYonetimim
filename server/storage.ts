@@ -35,6 +35,7 @@ import {
   type InsertDocument,
   type AdminNotification,
   type InsertAdminNotification,
+  type PasswordResetToken,
   users,
   projects,
   customers,
@@ -52,6 +53,7 @@ import {
   paymentPlans,
   documents,
   adminNotifications,
+  passwordResetTokens,
 } from "@shared/schema";
 import session, { type Store } from "express-session";
 import createMemoryStore from "memorystore";
@@ -67,6 +69,13 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
   updateUser(id: string, user: Partial<InsertUser>): Promise<User | undefined>;
   deleteUser(id: string): Promise<boolean>;
+  updateUserLockout(id: string, failedAttempts: number, lockedUntil: Date | null): Promise<void>;
+  updateUserPassword(id: string, hashedPassword: string): Promise<void>;
+
+  // Password Reset Token methods
+  createPasswordResetToken(token: { userId: string; tokenHash: string; expiresAt: Date }): Promise<PasswordResetToken>;
+  getPasswordResetToken(tokenHash: string): Promise<PasswordResetToken | undefined>;
+  consumePasswordResetToken(id: string): Promise<void>;
 
   // Admin Notification methods
   getAdminNotifications(): Promise<AdminNotification[]>;
@@ -232,6 +241,29 @@ export class DatabaseStorage implements IStorage {
   async deleteUser(id: string): Promise<boolean> {
     const result = await db.delete(users).where(eq(users.id, id));
     return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  async updateUserLockout(id: string, failedAttempts: number, lockedUntil: Date | null): Promise<void> {
+    await db.update(users).set({ failedAttempts, lockedUntil }).where(eq(users.id, id));
+  }
+
+  async updateUserPassword(id: string, hashedPassword: string): Promise<void> {
+    await db.update(users).set({ password: hashedPassword }).where(eq(users.id, id));
+  }
+
+  // Password Reset Token methods
+  async createPasswordResetToken(token: { userId: string; tokenHash: string; expiresAt: Date }): Promise<PasswordResetToken> {
+    const [newToken] = await db.insert(passwordResetTokens).values(token).returning();
+    return newToken;
+  }
+
+  async getPasswordResetToken(tokenHash: string): Promise<PasswordResetToken | undefined> {
+    const [token] = await db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, tokenHash)).limit(1);
+    return token;
+  }
+
+  async consumePasswordResetToken(id: string): Promise<void> {
+    await db.update(passwordResetTokens).set({ consumedAt: new Date() }).where(eq(passwordResetTokens.id, id));
   }
 
   // Admin Notification methods

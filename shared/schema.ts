@@ -343,8 +343,28 @@ export const users = pgTable("users", {
   phone: text("phone"),
   role: text("role").notNull().default("demo"), // admin, subscriber, demo
   subscriptionExpiresAt: timestamp("subscription_expires_at"),
+  failedAttempts: integer("failed_attempts").default(0), // Başarısız giriş sayısı
+  lockedUntil: timestamp("locked_until"), // Hesap kilitleme süresi
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// Şifre sıfırlama token tablosu
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  tokenHash: text("token_hash").notNull(), // Token hash olarak saklanır
+  expiresAt: timestamp("expires_at").notNull(),
+  consumedAt: timestamp("consumed_at"), // Kullanıldığında işaretlenir
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertPasswordResetTokenSchema = createInsertSchema(passwordResetTokens).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertPasswordResetToken = z.infer<typeof insertPasswordResetTokenSchema>;
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
 
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
@@ -364,13 +384,21 @@ export type User = typeof users.$inferSelect;
 // Public user type (without password) - safe to send to client
 export type PublicUser = Omit<User, "password">;
 
+// Şifre politikası validasyonu
+export const passwordSchema = z.string()
+  .min(6, "Şifre en az 6 karakter olmalıdır")
+  .regex(/[A-Z]/, "Şifre en az bir büyük harf içermelidir")
+  .regex(/[a-z]/, "Şifre en az bir küçük harf içermelidir")
+  .regex(/[0-9]/, "Şifre en az bir rakam içermelidir")
+  .regex(/[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\\/~`]/, "Şifre en az bir özel karakter içermelidir");
+
 // Kayıt formu için genişletilmiş şema
 export const registerUserSchema = z.object({
   username: z.string().min(3, "Kullanıcı adı en az 3 karakter olmalıdır").regex(/^[a-zA-Z0-9_]+$/, "Kullanıcı adı sadece harf, rakam ve alt çizgi içerebilir"),
   fullName: z.string().min(2, "Ad Soyad en az 2 karakter olmalıdır"),
   email: z.string().email("Geçerli bir e-posta adresi girin"),
   phone: z.string().optional(),
-  password: z.string().min(6, "Şifre en az 6 karakter olmalıdır"),
+  password: passwordSchema,
   confirmPassword: z.string(),
   companyName: z.string().optional(),
   country: z.string().min(1, "Ülke seçimi zorunludur"),

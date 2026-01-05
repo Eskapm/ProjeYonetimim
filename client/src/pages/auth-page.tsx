@@ -1,13 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Building2, Lock, User, Mail, Eye, EyeOff, MapPin, Building, Globe, Phone, AtSign } from "lucide-react";
+import { Building2, Lock, User, Mail, Eye, EyeOff, MapPin, Building, Globe, Phone, AtSign, Check, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -16,9 +16,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import logoUrl from "@assets/ESKA LOGO TASARIMI_1761497797352.png";
+import { sortedCountries, getCitiesByCountry } from "@shared/locations";
 
 export default function AuthPage() {
   const { user, loginMutation } = useAuth();
@@ -98,6 +106,32 @@ export default function AuthPage() {
     setRegisterCountry("");
     setRegisterCity("");
   };
+
+  // Ülkeye göre şehirleri getir
+  const availableCities = useMemo(() => {
+    if (!registerCountry) return [];
+    return getCitiesByCountry(registerCountry);
+  }, [registerCountry]);
+
+  // Ülke değiştiğinde şehri sıfırla
+  useEffect(() => {
+    setRegisterCity("");
+  }, [registerCountry]);
+
+  // Şifre politikası kontrolleri
+  const passwordChecks = useMemo(() => {
+    const pwd = registerPassword;
+    return {
+      minLength: pwd.length >= 6,
+      hasUppercase: /[A-Z]/.test(pwd),
+      hasLowercase: /[a-z]/.test(pwd),
+      hasNumber: /[0-9]/.test(pwd),
+      hasSpecial: /[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\\/~`]/.test(pwd),
+    };
+  }, [registerPassword]);
+
+  const isPasswordValid = Object.values(passwordChecks).every(Boolean);
+  const passwordsMatch = registerPassword === registerConfirmPassword && registerConfirmPassword.length > 0;
 
   useEffect(() => {
     if (user) {
@@ -411,6 +445,30 @@ export default function AuthPage() {
                         )}
                       </button>
                     </div>
+                    {registerPassword && (
+                      <div className="text-xs space-y-1 mt-2 p-2 bg-muted/50 rounded-md">
+                        <div className="flex items-center gap-1.5">
+                          {passwordChecks.minLength ? <Check className="h-3 w-3 text-green-600" /> : <X className="h-3 w-3 text-destructive" />}
+                          <span className={passwordChecks.minLength ? "text-green-600" : "text-muted-foreground"}>En az 6 karakter</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {passwordChecks.hasUppercase ? <Check className="h-3 w-3 text-green-600" /> : <X className="h-3 w-3 text-destructive" />}
+                          <span className={passwordChecks.hasUppercase ? "text-green-600" : "text-muted-foreground"}>Büyük harf (A-Z)</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {passwordChecks.hasLowercase ? <Check className="h-3 w-3 text-green-600" /> : <X className="h-3 w-3 text-destructive" />}
+                          <span className={passwordChecks.hasLowercase ? "text-green-600" : "text-muted-foreground"}>Küçük harf (a-z)</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {passwordChecks.hasNumber ? <Check className="h-3 w-3 text-green-600" /> : <X className="h-3 w-3 text-destructive" />}
+                          <span className={passwordChecks.hasNumber ? "text-green-600" : "text-muted-foreground"}>Rakam (0-9)</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {passwordChecks.hasSpecial ? <Check className="h-3 w-3 text-green-600" /> : <X className="h-3 w-3 text-destructive" />}
+                          <span className={passwordChecks.hasSpecial ? "text-green-600" : "text-muted-foreground"}>Özel karakter (!@#$%...)</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   
                   <div className="space-y-2">
@@ -466,49 +524,59 @@ export default function AuthPage() {
                       <Label htmlFor="register-country">
                         Ülke <span className="text-destructive">*</span>
                       </Label>
-                      <div className="relative">
-                        <Globe className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          id="register-country"
-                          type="text"
-                          placeholder="Ülke"
-                          className="pl-10"
-                          value={registerCountry}
-                          onChange={(e) => setRegisterCountry(e.target.value)}
-                          required
-                          data-testid="input-register-country"
-                        />
-                      </div>
+                      <Select 
+                        value={registerCountry} 
+                        onValueChange={setRegisterCountry}
+                      >
+                        <SelectTrigger data-testid="select-register-country">
+                          <Globe className="h-4 w-4 text-muted-foreground mr-2" />
+                          <SelectValue placeholder="Ülke seçin" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-[300px]">
+                          {sortedCountries.map((country) => (
+                            <SelectItem key={country.code} value={country.name}>
+                              {country.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     
                     <div className="space-y-2">
                       <Label htmlFor="register-city">
                         Şehir <span className="text-destructive">*</span>
                       </Label>
-                      <div className="relative">
-                        <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          id="register-city"
-                          type="text"
-                          placeholder="Şehir"
-                          className="pl-10"
-                          value={registerCity}
-                          onChange={(e) => setRegisterCity(e.target.value)}
-                          required
-                          data-testid="input-register-city"
-                        />
-                      </div>
+                      <Select 
+                        value={registerCity} 
+                        onValueChange={setRegisterCity}
+                        disabled={!registerCountry}
+                      >
+                        <SelectTrigger data-testid="select-register-city">
+                          <MapPin className="h-4 w-4 text-muted-foreground mr-2" />
+                          <SelectValue placeholder={registerCountry ? "Şehir seçin" : "Önce ülke seçin"} />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-[300px]">
+                          {availableCities.map((city) => (
+                            <SelectItem key={city} value={city}>
+                              {city}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                   
                   <Button
                     type="submit"
                     className="w-full"
-                    disabled={registerMutation.isPending}
+                    disabled={registerMutation.isPending || !isPasswordValid || !passwordsMatch}
                     data-testid="button-register-submit"
                   >
                     {registerMutation.isPending ? "Kayıt yapılıyor..." : "Kayıt Ol"}
                   </Button>
+                  {registerConfirmPassword && !passwordsMatch && (
+                    <p className="text-xs text-destructive text-center">Şifreler eşleşmiyor</p>
+                  )}
                 </form>
                 
                 <div className="mt-4 text-center">

@@ -2,10 +2,15 @@ import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import { Express } from "express";
 import session from "express-session";
-import { scrypt, randomBytes, timingSafeEqual } from "crypto";
+import { scrypt, randomBytes, timingSafeEqual, createHash } from "crypto";
 import { promisify } from "util";
 import { storage } from "./storage";
-import { User as SelectUser, registerUserSchema } from "@shared/schema";
+import { User as SelectUser, registerUserSchema, passwordSchema } from "@shared/schema";
+
+// Lockout ayarları
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 dakika
+const RESET_TOKEN_EXPIRY_MS = 15 * 60 * 1000; // 15 dakika
 
 declare global {
   namespace Express {
@@ -26,6 +31,16 @@ async function comparePasswords(supplied: string, stored: string) {
   const hashedBuf = Buffer.from(hashed, "hex");
   const suppliedBuf = (await scryptAsync(supplied, salt, 64)) as Buffer;
   return timingSafeEqual(hashedBuf, suppliedBuf);
+}
+
+// Reset token için hash fonksiyonu
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+// Güvenli random token oluştur
+function generateSecureToken(): string {
+  return randomBytes(32).toString("hex");
 }
 
 export function setupAuth(app: Express) {
@@ -57,11 +72,45 @@ export function setupAuth(app: Express) {
 
   passport.use(
     new LocalStrategy(async (username, password, done) => {
-      const user = await storage.getUserByUsername(username);
-      if (!user || !(await comparePasswords(password, user.password))) {
-        return done(null, false);
-      } else {
+      try {
+        const user = await storage.getUserByUsername(username);
+        
+        if (!user) {
+          return done(null, false, { message: "Kullanıcı adı veya şifre hatalı." });
+        }
+
+        // Hesap kilitli mi kontrol et
+        if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
+          const remainingMinutes = Math.ceil((new Date(user.lockedUntil).getTime() - Date.now()) / 60000);
+          return done(null, false, { message: `Hesabınız kilitli. ${remainingMinutes} dakika sonra tekrar deneyin.` });
+        }
+
+        // Şifre doğrulama
+        const isValid = await comparePasswords(password, user.password);
+        
+        if (!isValid) {
+          // Başarısız deneme sayısını artır
+          const newFailedAttempts = (user.failedAttempts || 0) + 1;
+          
+          if (newFailedAttempts >= MAX_FAILED_ATTEMPTS) {
+            // Hesabı kilitle
+            await storage.updateUserLockout(user.id, newFailedAttempts, new Date(Date.now() + LOCKOUT_DURATION_MS));
+            return done(null, false, { message: `5 başarısız deneme. Hesabınız 15 dakika kilitlendi.` });
+          } else {
+            await storage.updateUserLockout(user.id, newFailedAttempts, null);
+            const remaining = MAX_FAILED_ATTEMPTS - newFailedAttempts;
+            return done(null, false, { message: `Kullanıcı adı veya şifre hatalı. ${remaining} deneme hakkınız kaldı.` });
+          }
+        }
+
+        // Başarılı giriş - sayaçları sıfırla
+        if (user.failedAttempts || user.lockedUntil) {
+          await storage.updateUserLockout(user.id, 0, null);
+        }
+
         return done(null, user);
+      } catch (error) {
+        return done(error);
       }
     }),
   );
@@ -129,10 +178,22 @@ export function setupAuth(app: Express) {
     }
   });
 
-  app.post("/api/login", passport.authenticate("local"), (req, res) => {
-    // Remove password from response
-    const { password: _, ...userWithoutPassword } = req.user as any;
-    res.status(200).json(userWithoutPassword);
+  app.post("/api/login", (req, res, next) => {
+    passport.authenticate("local", (err: any, user: any, info: any) => {
+      if (err) {
+        return res.status(500).json({ message: "Giriş sırasında hata oluştu." });
+      }
+      if (!user) {
+        return res.status(401).json({ message: info?.message || "Kullanıcı adı veya şifre hatalı." });
+      }
+      req.logIn(user, (err) => {
+        if (err) {
+          return res.status(500).json({ message: "Oturum başlatılamadı." });
+        }
+        const { password: _, ...userWithoutPassword } = user;
+        res.status(200).json(userWithoutPassword);
+      });
+    })(req, res, next);
   });
 
   app.post("/api/logout", (req, res, next) => {
@@ -144,8 +205,110 @@ export function setupAuth(app: Express) {
 
   app.get("/api/user", (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
-    // Remove password from response
     const { password: _, ...userWithoutPassword } = req.user as any;
     res.json(userWithoutPassword);
+  });
+
+  // Şifre sıfırlama token oluştur
+  app.post("/api/auth/forgot-password", async (req, res) => {
+    try {
+      const { email } = req.body;
+      if (!email) {
+        return res.status(400).json({ message: "E-posta adresi gereklidir." });
+      }
+
+      const user = await storage.getUserByEmail(email);
+      
+      // Güvenlik: Kullanıcı bulunamasa bile aynı mesajı döndür
+      if (!user) {
+        return res.json({ message: "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi." });
+      }
+
+      // Token oluştur
+      const token = generateSecureToken();
+      const tokenHash = hashToken(token);
+      const expiresAt = new Date(Date.now() + RESET_TOKEN_EXPIRY_MS);
+
+      // Token'ı kaydet
+      await storage.createPasswordResetToken({
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      });
+
+      // TODO: E-posta gönderimi (Resend entegrasyonu ile)
+      // Şimdilik sadece console'a yazdır
+      console.log(`[PASSWORD RESET] Token for ${email}: ${token}`);
+      console.log(`[PASSWORD RESET] Reset URL: /reset-password?token=${token}`);
+
+      res.json({ message: "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi." });
+    } catch (error) {
+      console.error("Forgot password error:", error);
+      res.status(500).json({ message: "İşlem sırasında hata oluştu." });
+    }
+  });
+
+  // Şifre sıfırlama
+  app.post("/api/auth/reset-password", async (req, res) => {
+    try {
+      const { token, newPassword } = req.body;
+      
+      if (!token || !newPassword) {
+        return res.status(400).json({ message: "Token ve yeni şifre gereklidir." });
+      }
+
+      // Şifre politikası kontrolü
+      const passwordValidation = passwordSchema.safeParse(newPassword);
+      if (!passwordValidation.success) {
+        return res.status(400).json({ 
+          message: "Şifre güvenlik gereksinimlerini karşılamıyor.",
+          errors: passwordValidation.error.flatten().formErrors
+        });
+      }
+
+      // Token'ı doğrula
+      const tokenHash = hashToken(token);
+      const resetToken = await storage.getPasswordResetToken(tokenHash);
+
+      if (!resetToken) {
+        return res.status(400).json({ message: "Geçersiz veya süresi dolmuş bağlantı." });
+      }
+
+      if (resetToken.consumedAt) {
+        return res.status(400).json({ message: "Bu bağlantı daha önce kullanılmış." });
+      }
+
+      if (new Date(resetToken.expiresAt) < new Date()) {
+        return res.status(400).json({ message: "Bağlantının süresi dolmuş. Yeni bir şifre sıfırlama isteği oluşturun." });
+      }
+
+      // Şifreyi güncelle
+      const hashedPassword = await hashPassword(newPassword);
+      await storage.updateUserPassword(resetToken.userId, hashedPassword);
+
+      // Token'ı kullanıldı olarak işaretle
+      await storage.consumePasswordResetToken(resetToken.id);
+
+      // Lockout sayaçlarını sıfırla
+      await storage.updateUserLockout(resetToken.userId, 0, null);
+
+      res.json({ message: "Şifreniz başarıyla güncellendi. Giriş yapabilirsiniz." });
+    } catch (error) {
+      console.error("Reset password error:", error);
+      res.status(500).json({ message: "İşlem sırasında hata oluştu." });
+    }
+  });
+
+  // Ülke listesi
+  app.get("/api/locations/countries", (req, res) => {
+    const { sortedCountries } = require("@shared/locations");
+    res.json(sortedCountries.map((c: any) => ({ code: c.code, name: c.name })));
+  });
+
+  // Ülkeye göre şehirler
+  app.get("/api/locations/countries/:name/cities", (req, res) => {
+    const { getCitiesByCountry } = require("@shared/locations");
+    const cities = getCitiesByCountry(req.params.name);
+    res.json(cities);
   });
 }
