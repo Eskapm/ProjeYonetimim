@@ -337,7 +337,7 @@ export function setupAuth(app: Express) {
     res.json(cities);
   });
 
-  // GEÇICI: Production'da admin şifresini sıfırlamak için acil durum endpoint'i
+  // GEÇICI: Production'da admin oluşturmak/sıfırlamak için acil durum endpoint'i
   // Bu endpoint kullanıldıktan sonra kaldırılmalıdır!
   app.post("/api/admin/emergency-reset", async (req, res) => {
     try {
@@ -357,21 +357,31 @@ export function setupAuth(app: Express) {
         return res.status(400).json({ message: "Şifre en az 8 karakter olmalıdır." });
       }
       
-      // Admin kullanıcısını bul
-      const adminUser = await storage.getUserByUsername("admin");
-      if (!adminUser) {
-        return res.status(404).json({ message: "Admin kullanıcısı bulunamadı." });
-      }
-      
-      // Şifreyi güncelle
+      // Admin kullanıcısını bul veya oluştur
+      let adminUser = await storage.getUserByUsername("admin");
       const hashedPassword = await hashPassword(newPassword);
-      await storage.updateUserPassword(adminUser.id, hashedPassword);
       
-      // Lockout sayaçlarını sıfırla
-      await storage.updateUserLockout(adminUser.id, 0, null);
-      
-      console.log("[EMERGENCY RESET] Admin şifresi başarıyla güncellendi.");
-      res.json({ message: "Admin şifresi başarıyla güncellendi.", success: true });
+      if (!adminUser) {
+        // Admin yoksa oluştur
+        adminUser = await storage.createUser({
+          username: "admin",
+          password: hashedPassword,
+          email: "admin@eskayapi.com",
+          fullName: "Sistem Yöneticisi",
+          role: "admin",
+          country: "Türkiye",
+          city: "İstanbul",
+        });
+        console.log("[EMERGENCY RESET] Admin kullanıcısı oluşturuldu.");
+        res.json({ message: "Admin kullanıcısı oluşturuldu.", success: true, created: true });
+      } else {
+        // Şifreyi güncelle
+        await storage.updateUserPassword(adminUser.id, hashedPassword);
+        // Lockout sayaçlarını sıfırla
+        await storage.updateUserLockout(adminUser.id, 0, null);
+        console.log("[EMERGENCY RESET] Admin şifresi güncellendi.");
+        res.json({ message: "Admin şifresi başarıyla güncellendi.", success: true, created: false });
+      }
     } catch (error) {
       console.error("Emergency reset error:", error);
       res.status(500).json({ message: "İşlem sırasında hata oluştu." });
