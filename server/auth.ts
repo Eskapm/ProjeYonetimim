@@ -336,4 +336,45 @@ export function setupAuth(app: Express) {
     const cities = getCitiesByCountry(req.params.name);
     res.json(cities);
   });
+
+  // GEÇICI: Production'da admin şifresini sıfırlamak için acil durum endpoint'i
+  // Bu endpoint kullanıldıktan sonra kaldırılmalıdır!
+  app.post("/api/admin/emergency-reset", async (req, res) => {
+    try {
+      const { secret, newPassword } = req.body;
+      
+      // Secret kontrolü - EMERGENCY_RESET_SECRET env var ile korunuyor
+      const expectedSecret = process.env.EMERGENCY_RESET_SECRET;
+      if (!expectedSecret) {
+        return res.status(403).json({ message: "Emergency reset devre dışı." });
+      }
+      
+      if (secret !== expectedSecret) {
+        return res.status(403).json({ message: "Geçersiz secret." });
+      }
+      
+      if (!newPassword || newPassword.length < 8) {
+        return res.status(400).json({ message: "Şifre en az 8 karakter olmalıdır." });
+      }
+      
+      // Admin kullanıcısını bul
+      const adminUser = await storage.getUserByUsername("admin");
+      if (!adminUser) {
+        return res.status(404).json({ message: "Admin kullanıcısı bulunamadı." });
+      }
+      
+      // Şifreyi güncelle
+      const hashedPassword = await hashPassword(newPassword);
+      await storage.updateUserPassword(adminUser.id, hashedPassword);
+      
+      // Lockout sayaçlarını sıfırla
+      await storage.updateUserLockout(adminUser.id, 0, null);
+      
+      console.log("[EMERGENCY RESET] Admin şifresi başarıyla güncellendi.");
+      res.json({ message: "Admin şifresi başarıyla güncellendi.", success: true });
+    } catch (error) {
+      console.error("Emergency reset error:", error);
+      res.status(500).json({ message: "İşlem sırasında hata oluştu." });
+    }
+  });
 }
