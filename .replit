@@ -45,4 +45,3 @@ integrations = ["javascript_database:1.0.0"]
 [userenv]
 
 [userenv.production]
-EMERGENCY_RESET_SECRET = "eska2025resetadmin"
