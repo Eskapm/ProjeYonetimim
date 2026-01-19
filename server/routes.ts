@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { setupAuth } from "./auth";
 import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
 import { ZodError } from "zod";
+import { DEMO_LIMITS, getDemoLimitMessage, type DemoLimitKey } from "@shared/demoLimits";
 
 // Authentication middleware - Giriş yapmayan kullanıcıları engeller
 function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -49,7 +50,7 @@ function requireWriteAccess(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// Demo kullanıcılar için sınırlı yazma erişimi (1 proje + o proje için gelir/gider)
+// Demo kullanıcılar için sınırlı yazma erişimi
 async function requireDemoLimitedWrite(req: Request, res: Response, next: NextFunction) {
   if (!req.isAuthenticated()) {
     return res.status(401).send("Giriş yapmanız gerekiyor");
@@ -61,6 +62,28 @@ async function requireDemoLimitedWrite(req: Request, res: Response, next: NextFu
   }
   // Demo kullanıcılar için izin ver (limit kontrolü route içinde yapılacak)
   next();
+}
+
+// Demo limit kontrolü yardımcı fonksiyonu
+async function checkDemoLimit(user: any, limitKey: DemoLimitKey, currentCount: number): Promise<{ allowed: boolean; error?: any }> {
+  if (user.role === "admin" || user.role === "subscriber") {
+    return { allowed: true };
+  }
+  
+  const limit = DEMO_LIMITS[limitKey];
+  if (currentCount >= limit) {
+    return {
+      allowed: false,
+      error: {
+        message: getDemoLimitMessage(limitKey),
+        upgradeRequired: true,
+        limitType: limitKey,
+        currentCount,
+        limit
+      }
+    };
+  }
+  return { allowed: true };
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -111,15 +134,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const user = req.user as any;
       
-      // Demo kullanıcılar için 1 proje limiti kontrolü
+      // Demo kullanıcılar için proje limiti kontrolü
       if (user.role === "demo") {
         const existingProjects = await storage.getProjectsByUserId(user.id);
-        if (existingProjects.length >= 1) {
-          return res.status(403).json({
-            message: "Demo hesapla sadece 1 proje oluşturabilirsiniz. Daha fazla proje için abonelik satın alın.",
-            upgradeRequired: true,
-            limitType: "project"
-          });
+        const limitCheck = await checkDemoLimit(user, "projects", existingProjects.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
         }
       }
       
@@ -174,8 +194,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/customers", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/customers", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için müşteri limiti kontrolü
+      if (user.role === "demo") {
+        const existingCustomers = await storage.getCustomers();
+        const limitCheck = await checkDemoLimit(user, "customers", existingCustomers.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const validatedData = insertCustomerSchema.parse(req.body);
       const customer = await storage.createCustomer(validatedData);
       res.status(201).json(customer);
@@ -225,8 +256,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/subcontractors", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/subcontractors", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için taşeron limiti kontrolü
+      if (user.role === "demo") {
+        const existingSubcontractors = await storage.getSubcontractors();
+        const limitCheck = await checkDemoLimit(user, "subcontractors", existingSubcontractors.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const validatedData = insertSubcontractorSchema.parse(req.body);
       const subcontractor = await storage.createSubcontractor(validatedData);
       res.status(201).json(subcontractor);
@@ -293,8 +335,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const validatedData = insertTransactionSchema.parse(req.body);
       
-      // Demo kullanıcılar sadece kendi projelerine işlem ekleyebilir
+      // Demo kullanıcılar için kontroller
       if (user.role === "demo") {
+        // Proje kontrolü
         if (!validatedData.projectId) {
           return res.status(403).json({
             message: "Demo hesapla proje seçmeden işlem ekleyemezsiniz.",
@@ -307,6 +350,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
             message: "Demo hesapla sadece kendi projenize işlem ekleyebilirsiniz.",
             upgradeRequired: true
           });
+        }
+        
+        // Toplam işlem limiti kontrolü
+        const allTransactions = await storage.getTransactions();
+        const userTransactions = allTransactions.filter(t => {
+          const p = t.projectId;
+          return p === project.id;
+        });
+        const limitCheck = await checkDemoLimit(user, "transactions", userTransactions.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
         }
       }
       
@@ -517,9 +571,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/site-diary", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/site-diary", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertSiteDiarySchema.parse(req.body);
+      
+      // Demo kullanıcılar için şantiye günlüğü limiti kontrolü (proje başına)
+      if (user.role === "demo") {
+        const allEntries = await storage.getSiteDiaryEntries();
+        const projectEntries = allEntries.filter(e => e.projectId === validatedData.projectId);
+        const limitCheck = await checkDemoLimit(user, "siteDiaryEntries", projectEntries.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
       
       // Normalize date to YYYY-MM-DD format for consistent duplicate checking
       const normalizedDate = typeof validatedData.date === 'string' 
@@ -615,9 +680,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   }
 
-  app.post("/api/timesheets", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/timesheets", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertTimesheetSchema.parse(req.body);
+      
+      // Demo kullanıcılar için puantaj limiti kontrolü (proje başına)
+      if (user.role === "demo") {
+        const allTimesheets = await storage.getTimesheets();
+        const projectTimesheets = allTimesheets.filter(t => t.projectId === validatedData.projectId);
+        const limitCheck = await checkDemoLimit(user, "timesheets", projectTimesheets.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const timesheet = await storage.createTimesheet(validatedData);
       
       // Auto-update site diary with new worker count
@@ -709,9 +786,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/invoices", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/invoices", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertInvoiceSchema.parse(req.body);
+      
+      // Demo kullanıcılar için fatura limiti kontrolü
+      if (user.role === "demo") {
+        const existingInvoices = await storage.getInvoices();
+        const limitCheck = await checkDemoLimit(user, "invoices", existingInvoices.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
       
       // Fatura numarası mükerrer kontrolü
       const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber);
@@ -818,8 +905,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/tasks", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/tasks", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için görev limiti kontrolü
+      if (user.role === "demo") {
+        const existingTasks = await storage.getTasks();
+        const limitCheck = await checkDemoLimit(user, "tasks", existingTasks.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const validatedData = insertTaskSchema.parse(req.body);
       const task = await storage.createTask(validatedData);
       res.status(201).json(task);
@@ -904,8 +1002,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/progress-payments", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için hakediş limiti kontrolü
+      if (user.role === "demo") {
+        const existingPayments = await storage.getProgressPayments();
+        const limitCheck = await checkDemoLimit(user, "hakedis", existingPayments.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const validatedData = insertProgressPaymentSchema.parse(req.body);
       const payment = await storage.createProgressPayment(validatedData);
       
@@ -1181,9 +1290,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/budget-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/budget-items", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertBudgetItemSchema.parse(req.body);
+      
+      // Demo kullanıcılar için bütçe kalemi limiti kontrolü (proje başına)
+      if (user.role === "demo") {
+        const allItems = await storage.getBudgetItems(validatedData.projectId);
+        const limitCheck = await checkDemoLimit(user, "budgetItems", allItems.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const item = await storage.createBudgetItem(validatedData);
       res.status(201).json(item);
     } catch (error: any) {
@@ -1244,8 +1364,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/contracts", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/contracts", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için sözleşme limiti kontrolü
+      if (user.role === "demo") {
+        const existingContracts = await storage.getContracts();
+        const limitCheck = await checkDemoLimit(user, "contracts", existingContracts.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const validatedData = insertContractSchema.parse(req.body);
       const contract = await storage.createContract(validatedData);
       res.status(201).json(contract);
@@ -1370,9 +1501,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/payment-plans", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/payment-plans", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertPaymentPlanSchema.parse(req.body);
+      
+      // Demo kullanıcılar için ödeme planı limiti kontrolü
+      if (user.role === "demo") {
+        const allPlans = await storage.getPaymentPlans();
+        const limitCheck = await checkDemoLimit(user, "paymentPlans", allPlans.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const plan = await storage.createPaymentPlan(validatedData);
       res.status(201).json(plan);
     } catch (error: any) {
@@ -1434,9 +1576,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/documents", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/documents", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
     try {
+      const user = req.user as any;
       const validatedData = insertDocumentSchema.parse(req.body);
+      
+      // Demo kullanıcılar için döküman limiti kontrolü
+      if (user.role === "demo") {
+        const allDocs = await storage.getDocuments();
+        const limitCheck = await checkDemoLimit(user, "documents", allDocs.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
       const doc = await storage.createDocument(validatedData);
       res.status(201).json(doc);
     } catch (error: any) {

@@ -106,6 +106,17 @@ Preferred communication style: Simple, everyday language.
 *   **Bildirim Modülü**: `server/email.ts` dosyasında e-posta gönderme işlevleri. HTML formatında profesyonel bildirim şablonları.
 *   **Yeni Kayıt Bildirimi**: Kullanıcı kayıt olduğunda admin'e detaylı bilgi içeren e-posta gönderilir (ad soyad, kullanıcı adı, e-posta, firma, konum, kayıt tarihi).
 
+### Demo Kullanıcı Limitleri
+
+*   **Limit Yapılandırması**: `shared/demoLimits.ts` dosyasında merkezi limit konfigürasyonu.
+*   **Modül Limitleri**:
+    - Projeler, Müşteriler, Taşeronlar, Sözleşmeler, Hakediş, Görevler: 1 adet
+    - Gelir/Gider, Faturalar: 10 adet
+    - Bütçe Kalemleri, Şantiye Günlüğü, Puantaj: 5 adet (proje başına)
+    - Dökümanlar, Ödeme Planları: 5 adet
+*   **Limit Kontrolü**: Tüm POST endpoint'lerinde demo kullanıcıları için otomatik limit kontrolü. Limit aşıldığında kullanıcıya abonelik yükseltme yönlendirmesi yapılır.
+*   **Frontend Bileşeni**: `client/src/components/demo-limit-alert.tsx` - Limit uyarısı ve yükseltme butonu.
+
 ## TODO / Future Enhancements
 
 ### Şifre Sıfırlama (Password Reset) - E-posta Entegrasyonu
