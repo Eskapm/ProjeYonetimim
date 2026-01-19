@@ -100,13 +100,18 @@ Preferred communication style: Simple, everyday language.
 *   **tsx**: TypeScript execution for dev server.
 *   **esbuild**: Fast JavaScript bundler.
 
+### E-posta Bildirimleri (Email Notifications)
+
+*   **Resend Entegrasyonu**: Yeni kullanıcı kayıtlarında otomatik e-posta bildirimi. `RESEND_API_KEY` ve `ADMIN_NOTIFICATION_EMAIL` secret'ları ile yapılandırılmış.
+*   **Bildirim Modülü**: `server/email.ts` dosyasında e-posta gönderme işlevleri. HTML formatında profesyonel bildirim şablonları.
+*   **Yeni Kayıt Bildirimi**: Kullanıcı kayıt olduğunda admin'e detaylı bilgi içeren e-posta gönderilir (ad soyad, kullanıcı adı, e-posta, firma, konum, kayıt tarihi).
+
 ## TODO / Future Enhancements
 
 ### Şifre Sıfırlama (Password Reset) - E-posta Entegrasyonu
 - Şu an "Şifremi Unuttum" linki sadece admin iletişim bilgilerini gösteriyor
-- İleride Resend entegrasyonu ile otomatik e-posta ile şifre sıfırlama eklenecek
+- Resend entegrasyonu ile otomatik e-posta ile şifre sıfırlama eklenebilir
 - Gerekli adımlar:
-  1. Resend API anahtarı alınacak (resend.com)
-  2. `passwordResetTokens` tablosu oluşturulacak
-  3. `/api/auth/forgot-password` ve `/api/auth/reset-password` endpoint'leri eklenecek
-  4. Şifre sıfırlama sayfası oluşturulacak
+  1. `passwordResetTokens` tablosu oluşturulacak
+  2. `/api/auth/forgot-password` ve `/api/auth/reset-password` endpoint'leri eklenecek
+  3. Şifre sıfırlama sayfası oluşturulacak

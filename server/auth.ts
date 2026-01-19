@@ -6,6 +6,7 @@ import { scrypt, randomBytes, timingSafeEqual, createHash } from "crypto";
 import { promisify } from "util";
 import { storage } from "./storage";
 import { User as SelectUser, registerUserSchema, passwordSchema } from "@shared/schema";
+import { sendNewRegistrationNotification } from "./email";
 
 // Lockout ayarları
 const MAX_FAILED_ATTEMPTS = 5;
@@ -167,6 +168,19 @@ export function setupAuth(app: Express) {
         title: "Yeni Üye Kaydı",
         message: `${fullName} (${email}) yeni bir hesap oluşturdu. Firma: ${companyName || "Belirtilmedi"}, Konum: ${city}, ${country}, Telefon: ${phone || "Belirtilmedi"}`,
         isRead: "false",
+      });
+
+      // E-posta bildirimi gönder (async, hata olursa kayıt iptal olmaz)
+      sendNewRegistrationNotification({
+        fullName,
+        username,
+        email,
+        companyName,
+        country,
+        city,
+        registeredAt: new Date(),
+      }).catch((err) => {
+        console.error("[EMAIL] Bildirim e-postası gönderilemedi:", err);
       });
 
       // Remove password from response
