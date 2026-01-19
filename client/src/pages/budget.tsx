@@ -272,6 +272,13 @@ export default function BudgetPage() {
           <p className="text-muted-foreground">Proje bütçelerini yönetin ve gerçekleşen maliyetleri takip edin</p>
         </div>
         <div className="flex gap-2">
+          <Dialog open={isDialogOpen} onOpenChange={handleDialogClose}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-add-budget-item" className="no-print">
+                <Plus className="mr-2 h-4 w-4" />
+                Yeni Kalem
+              </Button>
+            </DialogTrigger>
           <ExportToExcel
             data={filteredItems.map(item => ({
               "Kalem Adı": item.name,
@@ -293,13 +300,6 @@ export default function BudgetPage() {
             sheetName="Bütçe Kalemleri"
           />
           <PrintButton />
-          <Dialog open={isDialogOpen} onOpenChange={handleDialogClose}>
-            <DialogTrigger asChild>
-              <Button data-testid="button-add-budget-item" className="no-print">
-                <Plus className="mr-2 h-4 w-4" />
-                Yeni Kalem
-              </Button>
-            </DialogTrigger>
             <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editingItem ? "Bütçe Kalemini Düzenle" : "Yeni Bütçe Kalemi"}</DialogTitle>

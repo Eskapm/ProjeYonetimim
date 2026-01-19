@@ -370,6 +370,10 @@ export default function Invoices() {
           <p className="text-muted-foreground mt-1">Alış ve satış faturaları yönetimi</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button onClick={handleAddInvoice} data-testid="button-add-invoice">
+            <Plus className="h-4 w-4 mr-2" />
+            Yeni Fatura Ekle
+          </Button>
           <ExportToExcel
             data={filteredInvoices.map((invoice) => ({
               "Fatura No": invoice.invoiceNumber,
@@ -390,10 +394,6 @@ export default function Invoices() {
             documentTitle="FATURALAR LİSTESİ"
           />
           <PrintButton />
-          <Button onClick={handleAddInvoice} data-testid="button-add-invoice">
-            <Plus className="h-4 w-4 mr-2" />
-            Yeni Fatura Ekle
-          </Button>
         </div>
       </div>
 

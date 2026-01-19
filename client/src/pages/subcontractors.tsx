@@ -499,11 +499,11 @@ export default function Subcontractors() {
           <p className="text-muted-foreground mt-1">Taşeron ve tedarikçi firma bilgilerini görüntüleyin ve yönetin</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintButton />
           <Button onClick={handleAddNew} data-testid="button-add-subcontractor">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Ekle
           </Button>
+          <PrintButton />
         </div>
       </div>
 

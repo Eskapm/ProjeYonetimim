@@ -272,6 +272,10 @@ export default function Projects() {
           <p className="text-muted-foreground mt-1">Tüm projelerinizi görüntüleyin ve yönetin</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button onClick={handleAddProject} data-testid="button-add-project">
+            <Plus className="h-4 w-4 mr-2" />
+            Yeni Proje Ekle
+          </Button>
           <ExportToExcel
             data={filteredProjects.map((project) => ({
               "Proje Adı": project.name,
@@ -288,10 +292,6 @@ export default function Projects() {
             documentTitle="PROJELER LİSTESİ"
           />
           <PrintButton />
-          <Button onClick={handleAddProject} data-testid="button-add-project">
-            <Plus className="h-4 w-4 mr-2" />
-            Yeni Proje Ekle
-          </Button>
         </div>
       </div>
 

@@ -453,11 +453,11 @@ export default function Puantaj() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <PrintButton />
           <Button onClick={handleAddEntry} data-testid="button-add-timesheet">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Puantaj Ekle
           </Button>
+          <PrintButton />
         </div>
       </div>
 

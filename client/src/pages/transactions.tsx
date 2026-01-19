@@ -333,6 +333,10 @@ export default function Transactions() {
           <h1 className="text-3xl font-bold">Gelir & Gider İşlemleri</h1>
         </div>
         <div className="flex items-center gap-2">
+          <Button onClick={handleAddTransaction} data-testid="button-add-transaction">
+            <Plus className="h-4 w-4 mr-2" />
+            Yeni İşlem Ekle
+          </Button>
           <ExportToExcel 
             data={excelData} 
             filename="islemler" 
@@ -349,10 +353,6 @@ export default function Transactions() {
             transactions={filteredTransactions}
             filterInfo={typeFilter !== "all" ? `Filtre: ${typeFilter}` : undefined}
           />
-          <Button onClick={handleAddTransaction} data-testid="button-add-transaction">
-            <Plus className="h-4 w-4 mr-2" />
-            Yeni İşlem Ekle
-          </Button>
         </div>
       </div>
 

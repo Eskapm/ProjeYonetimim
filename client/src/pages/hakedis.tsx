@@ -810,6 +810,10 @@ export default function Hakedis() {
           <p className="text-muted-foreground mt-1">Proje bazlı hakediş ve ödeme yönetimi</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button onClick={handleAddPayment} data-testid="button-add-payment">
+            <Plus className="h-4 w-4 mr-2" />
+            Yeni Hakediş Ekle
+          </Button>
           <ExportToExcel
             data={filteredPayments.map((payment) => {
               const projectName = projects.find(p => p.id === payment.projectId)?.name || "-";
@@ -830,10 +834,6 @@ export default function Hakedis() {
             documentTitle="HAKEDİŞ LİSTESİ"
           />
           <PrintButton />
-          <Button onClick={handleAddPayment} data-testid="button-add-payment">
-            <Plus className="h-4 w-4 mr-2" />
-            Yeni Hakediş Ekle
-          </Button>
         </div>
       </div>
 

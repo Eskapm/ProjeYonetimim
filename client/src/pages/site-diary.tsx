@@ -436,11 +436,11 @@ export default function SiteDiary() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <PrintButton />
           <Button onClick={handleAddEntry} data-testid="button-add-diary-entry">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Kayıt Ekle
           </Button>
+          <PrintButton />
         </div>
       </div>
 

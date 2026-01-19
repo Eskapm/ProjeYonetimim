@@ -241,11 +241,11 @@ export default function Customers() {
           <p className="text-muted-foreground mt-1">Müşteri bilgilerini görüntüleyin ve yönetin</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintButton />
           <Button onClick={handleAddNew} data-testid="button-add-customer">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Müşteri Ekle
           </Button>
+          <PrintButton />
         </div>
       </div>
 
