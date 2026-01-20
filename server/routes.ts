@@ -1747,6 +1747,78 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // =====================
+  // Subscription Routes
+  // =====================
+
+  // Kullanıcının kendi abonelik taleplerini görüntüleme
+  app.get("/api/subscription-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const requests = await storage.getSubscriptionRequestsByUser(user.id);
+      res.json(requests);
+    } catch (error) {
+      res.status(500).send("Abonelik talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Yeni abonelik talebi oluşturma
+  app.post("/api/subscription-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Bekleyen talep kontrolü
+      const existingRequests = await storage.getSubscriptionRequestsByUser(user.id);
+      const pendingRequest = existingRequests.find(r => r.status === "Bekliyor");
+      if (pendingRequest) {
+        return res.status(400).send("Zaten bekleyen bir abonelik talebiniz var");
+      }
+      
+      const { plan, period, amount, notes } = req.body;
+      
+      const request = await storage.createSubscriptionRequest({
+        userId: user.id,
+        plan,
+        period,
+        amount,
+        notes,
+        status: "Bekliyor",
+      });
+      
+      res.status(201).json(request);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi oluşturulurken hata oluştu");
+    }
+  });
+
+  // Abonelik talebini iptal etme (sadece kendi talebi)
+  app.patch("/api/subscription-requests/:id/cancel", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const request = await storage.getSubscriptionRequest(req.params.id);
+      
+      if (!request) {
+        return res.status(404).send("Abonelik talebi bulunamadı");
+      }
+      
+      if (request.userId !== user.id) {
+        return res.status(403).send("Bu talebi iptal etme yetkiniz yok");
+      }
+      
+      if (request.status !== "Bekliyor") {
+        return res.status(400).send("Sadece bekleyen talepler iptal edilebilir");
+      }
+      
+      const updated = await storage.updateSubscriptionRequest(req.params.id, {
+        status: "İptal",
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi iptal edilirken hata oluştu");
+    }
+  });
+
+  // =====================
   // Admin Routes
   // =====================
 
@@ -1853,6 +1925,107 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.sendStatus(204);
     } catch (error) {
       res.status(500).send("Kullanıcı silinirken hata oluştu");
+    }
+  });
+
+  // Subscription Request Management (Admin only)
+  app.get("/api/admin/subscription-requests", requireAdmin, async (req, res) => {
+    try {
+      const requests = await storage.getSubscriptionRequests();
+      // Kullanıcı bilgilerini ekle
+      const users = await storage.getUsers();
+      const requestsWithUsers = requests.map(request => {
+        const user = users.find(u => u.id === request.userId);
+        return {
+          ...request,
+          user: user ? { 
+            id: user.id, 
+            username: user.username, 
+            fullName: user.fullName,
+            email: user.email,
+            companyName: user.companyName
+          } : null
+        };
+      });
+      res.json(requestsWithUsers);
+    } catch (error) {
+      res.status(500).send("Abonelik talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Abonelik talebini onayla
+  app.patch("/api/admin/subscription-requests/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const admin = req.user as any;
+      const request = await storage.getSubscriptionRequest(req.params.id);
+      
+      if (!request) {
+        return res.status(404).send("Abonelik talebi bulunamadı");
+      }
+      
+      if (request.status !== "Bekliyor") {
+        return res.status(400).send("Bu talep zaten işlenmiş");
+      }
+      
+      const { adminNotes } = req.body;
+      
+      // Abonelik süresini hesapla
+      const now = new Date();
+      const endDate = new Date(now);
+      if (request.period === "yearly") {
+        endDate.setFullYear(endDate.getFullYear() + 1);
+      } else {
+        endDate.setMonth(endDate.getMonth() + 1);
+      }
+      
+      // Kullanıcıyı subscriber yap
+      await storage.updateUser(request.userId, {
+        role: "subscriber",
+        subscriptionPlan: request.plan,
+        subscriptionStartDate: now,
+        subscriptionEndDate: endDate,
+      } as any);
+      
+      // Talebi güncelle
+      const updated = await storage.updateSubscriptionRequest(req.params.id, {
+        status: "Onaylandı",
+        adminNotes,
+        processedBy: admin.id,
+        processedAt: now,
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi onaylanırken hata oluştu");
+    }
+  });
+
+  // Abonelik talebini reddet
+  app.patch("/api/admin/subscription-requests/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const admin = req.user as any;
+      const request = await storage.getSubscriptionRequest(req.params.id);
+      
+      if (!request) {
+        return res.status(404).send("Abonelik talebi bulunamadı");
+      }
+      
+      if (request.status !== "Bekliyor") {
+        return res.status(400).send("Bu talep zaten işlenmiş");
+      }
+      
+      const { adminNotes } = req.body;
+      
+      const updated = await storage.updateSubscriptionRequest(req.params.id, {
+        status: "Reddedildi",
+        adminNotes,
+        processedBy: admin.id,
+        processedAt: new Date(),
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi reddedilirken hata oluştu");
     }
   });
 
