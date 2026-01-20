@@ -1967,6 +1967,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).send("Bu talep zaten işlenmiş");
       }
       
+      // Admin kendi talebini onaylayamaz
+      if (request.userId === admin.id) {
+        return res.status(400).send("Kendi abonelik talebinizi onaylayamazsınız");
+      }
+      
       const { adminNotes } = req.body;
       
       // Abonelik süresini hesapla
@@ -2012,6 +2017,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       if (request.status !== "Bekliyor") {
         return res.status(400).send("Bu talep zaten işlenmiş");
+      }
+      
+      // Admin kendi talebini reddedemez
+      if (request.userId === admin.id) {
+        return res.status(400).send("Kendi abonelik talebinizi reddedemezsiniz");
       }
       
       const { adminNotes } = req.body;
