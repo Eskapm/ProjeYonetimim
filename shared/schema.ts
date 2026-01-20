@@ -212,21 +212,24 @@ export const transactions = pgTable("transactions", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Helper to convert empty strings to null for optional fields
+const emptyStringToNull = z.string().transform(val => val === "" ? null : val).nullable().optional();
+
 export const insertTransactionSchema = createInsertSchema(transactions).omit({
   id: true,
   createdAt: true,
 }).extend({
-  subcontractorId: z.string().nullable().optional(),
-  customerId: z.string().nullable().optional(),
-  linkedProgressPaymentId: z.string().nullable().optional(),
-  isGrubu: z.string().nullable().optional(),
-  rayicGrubu: z.string().nullable().optional(),
-  incomeKind: z.string().nullable().optional(),
-  expenseKind: z.string().nullable().optional(),
-  paymentMethod: z.string().nullable().optional(),
-  checkDueDate: z.string().nullable().optional(),
-  receiptNumber: z.string().nullable().optional(),
-  invoiceNumber: z.string().nullable().optional(),
+  subcontractorId: emptyStringToNull,
+  customerId: emptyStringToNull,
+  linkedProgressPaymentId: emptyStringToNull,
+  isGrubu: emptyStringToNull,
+  rayicGrubu: emptyStringToNull,
+  incomeKind: emptyStringToNull,
+  expenseKind: emptyStringToNull,
+  paymentMethod: emptyStringToNull,
+  checkDueDate: emptyStringToNull,
+  receiptNumber: emptyStringToNull,
+  invoiceNumber: emptyStringToNull,
 });
 
 export type InsertTransaction = z.infer<typeof insertTransactionSchema>;
