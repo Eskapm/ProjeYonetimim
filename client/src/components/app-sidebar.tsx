@@ -62,6 +62,7 @@ const menuItems: MenuItem[] = [
   { title: "Müşteriler", url: "/musteriler", icon: UserCircle, roles: ["admin", "subscriber"] },
   { title: "Raporlar", url: "/raporlar", icon: BarChart3, roles: ["admin", "subscriber"] },
   { title: "Abonelik Planları", url: "/abonelik", icon: CreditCard, roles: ["admin", "subscriber", "demo"] },
+  { title: "Aboneliğim", url: "/aboneligim", icon: Wallet, roles: ["admin", "subscriber", "demo"] },
 ];
 
 const adminMenuItems: MenuItem[] = [
