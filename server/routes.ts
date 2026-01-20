@@ -2039,6 +2039,106 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // =====================
+  // Enterprise Request Routes
+  // =====================
+
+  // Enterprise talebi oluştur
+  app.post("/api/enterprise-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Kullanıcının zaten bekleyen talebi var mı kontrol et
+      const existingRequests = await storage.getEnterpriseRequestsByUser(user.id);
+      const hasPending = existingRequests.some(r => r.status === "Bekliyor");
+      
+      if (hasPending) {
+        return res.status(400).send("Zaten bekleyen bir Enterprise talebiniz bulunmaktadır");
+      }
+      
+      const newRequest = await storage.createEnterpriseRequest({
+        userId: user.id,
+        status: "Bekliyor",
+      });
+      
+      // Admin bildirimi oluştur
+      const fullUser = await storage.getUser(user.id);
+      await storage.createAdminNotification({
+        type: "enterprise_request",
+        userId: user.id,
+        title: "Yeni Enterprise Talebi",
+        message: `${fullUser?.fullName || user.username} kullanıcısı Enterprise plan talebi oluşturdu. E-posta: ${fullUser?.email || "-"}, Firma: ${fullUser?.companyName || "-"}`,
+      });
+      
+      res.status(201).json(newRequest);
+    } catch (error) {
+      res.status(500).send("Enterprise talebi oluşturulurken hata oluştu");
+    }
+  });
+
+  // Kullanıcının kendi enterprise taleplerini getir
+  app.get("/api/enterprise-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const requests = await storage.getEnterpriseRequestsByUser(user.id);
+      res.json(requests);
+    } catch (error) {
+      res.status(500).send("Enterprise talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Admin: Tüm enterprise taleplerini getir
+  app.get("/api/admin/enterprise-requests", requireAdmin, async (req, res) => {
+    try {
+      const requests = await storage.getEnterpriseRequests();
+      
+      // Kullanıcı bilgilerini ekle
+      const requestsWithUser = await Promise.all(requests.map(async (request) => {
+        const user = await storage.getUser(request.userId);
+        return {
+          ...request,
+          user: user ? {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+            email: user.email,
+            companyName: user.companyName,
+            city: user.city,
+            country: user.country,
+          } : null,
+        };
+      }));
+      
+      res.json(requestsWithUser);
+    } catch (error) {
+      res.status(500).send("Enterprise talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Admin: Enterprise talebini işle (durumu güncelle)
+  app.patch("/api/admin/enterprise-requests/:id", requireAdmin, async (req, res) => {
+    try {
+      const admin = req.user as any;
+      const { status, adminNotes } = req.body;
+      
+      const request = await storage.getEnterpriseRequest(req.params.id);
+      if (!request) {
+        return res.status(404).send("Enterprise talebi bulunamadı");
+      }
+      
+      const updated = await storage.updateEnterpriseRequest(req.params.id, {
+        status,
+        adminNotes,
+        processedBy: admin.id,
+        processedAt: new Date(),
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Enterprise talebi güncellenirken hata oluştu");
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;

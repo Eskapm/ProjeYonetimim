@@ -110,7 +110,31 @@ export default function AdminPanel() {
     queryKey: ["/api/admin/subscription-requests"],
   });
 
+  interface EnterpriseRequestWithUser {
+    id: string;
+    userId: string;
+    status: string;
+    adminNotes?: string | null;
+    processedBy?: string | null;
+    processedAt?: string | null;
+    createdAt?: string | null;
+    user: {
+      id: string;
+      username: string;
+      fullName?: string;
+      email?: string;
+      companyName?: string;
+      city?: string;
+      country?: string;
+    } | null;
+  }
+
+  const { data: enterpriseRequests = [], isLoading: loadingEnterpriseRequests } = useQuery<EnterpriseRequestWithUser[]>({
+    queryKey: ["/api/admin/enterprise-requests"],
+  });
+
   const pendingRequests = subscriptionRequests.filter(r => r.status === "Bekliyor");
+  const pendingEnterpriseRequests = enterpriseRequests.filter(r => r.status === "Bekliyor");
 
   const approveRequestMutation = useMutation({
     mutationFn: async ({ id, adminNotes }: { id: string; adminNotes: string }) => {
@@ -159,6 +183,19 @@ export default function AdminPanel() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/notifications"] });
       toast({ title: "Bildirim silindi" });
+    },
+  });
+
+  const updateEnterpriseStatusMutation = useMutation({
+    mutationFn: async ({ id, status, adminNotes }: { id: string; status: string; adminNotes?: string }) => {
+      return await apiRequest("PATCH", `/api/admin/enterprise-requests/${id}`, { status, adminNotes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/enterprise-requests"] });
+      toast({ title: "Enterprise talebi güncellendi" });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Hata", description: error.message, variant: "destructive" });
     },
   });
 
@@ -290,6 +327,13 @@ export default function AdminPanel() {
             Abonelik Talepleri
             {pendingRequests.length > 0 && (
               <Badge variant="destructive" className="ml-1">{pendingRequests.length}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="enterprise" className="gap-2">
+            <Building2 className="h-4 w-4" />
+            Enterprise Talepleri
+            {pendingEnterpriseRequests.length > 0 && (
+              <Badge variant="destructive" className="ml-1">{pendingEnterpriseRequests.length}</Badge>
             )}
           </TabsTrigger>
         </TabsList>
@@ -635,6 +679,110 @@ export default function AdminPanel() {
                                 </Button>
                               )}
                             </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="enterprise" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Building2 className="h-5 w-5" />
+                Enterprise Plan Talepleri
+              </CardTitle>
+              <CardDescription>Kurumsal plan için iletişime geçmek isteyen kullanıcılar</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {loadingEnterpriseRequests ? (
+                <p className="text-muted-foreground">Yükleniyor...</p>
+              ) : enterpriseRequests.length === 0 ? (
+                <p className="text-muted-foreground">Henüz Enterprise talebi yok</p>
+              ) : (
+                <div className="space-y-4">
+                  {enterpriseRequests.map((request) => {
+                    const isPending = request.status === "Bekliyor";
+                    
+                    return (
+                      <div key={request.id} className={`border rounded-lg p-4 ${isPending ? "border-purple-200 bg-purple-50/50 dark:border-purple-800 dark:bg-purple-950/20" : ""}`}>
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <Building2 className="h-4 w-4 text-purple-600" />
+                              <span className="font-medium">{request.user?.fullName || request.user?.username || "Bilinmeyen"}</span>
+                              <Badge variant={isPending ? "default" : request.status === "İletişime Geçildi" ? "secondary" : "outline"}>
+                                {request.status}
+                              </Badge>
+                            </div>
+                            
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-muted-foreground">
+                              <div className="flex items-center gap-1">
+                                <Mail className="h-3 w-3" />
+                                {request.user?.email || "-"}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <Building className="h-3 w-3" />
+                                {request.user?.companyName || "-"}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <MapPin className="h-3 w-3" />
+                                {request.user?.city && request.user?.country 
+                                  ? `${request.user.city}, ${request.user.country}` 
+                                  : request.user?.city || request.user?.country || "-"}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                {request.createdAt ? format(new Date(request.createdAt), "d MMMM yyyy HH:mm", { locale: tr }) : "-"}
+                              </div>
+                            </div>
+                            
+                            {request.adminNotes && (
+                              <div className="text-sm bg-muted/50 p-2 rounded mt-2">
+                                <span className="font-medium">Admin Notu:</span> {request.adminNotes}
+                              </div>
+                            )}
+                          </div>
+
+                          {isPending && (
+                            <div className="flex gap-2">
+                              <Button
+                                size="sm"
+                                onClick={() => updateEnterpriseStatusMutation.mutate({ id: request.id, status: "İletişime Geçildi" })}
+                                disabled={updateEnterpriseStatusMutation.isPending}
+                                data-testid={`button-contacted-${request.id}`}
+                              >
+                                <CheckCircle className="h-4 w-4 mr-1" />
+                                İletişime Geçildi
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => updateEnterpriseStatusMutation.mutate({ id: request.id, status: "Tamamlandı" })}
+                                disabled={updateEnterpriseStatusMutation.isPending}
+                                data-testid={`button-complete-${request.id}`}
+                              >
+                                Tamamlandı
+                              </Button>
+                            </div>
+                          )}
+                          
+                          {request.status === "İletişime Geçildi" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => updateEnterpriseStatusMutation.mutate({ id: request.id, status: "Tamamlandı" })}
+                              disabled={updateEnterpriseStatusMutation.isPending}
+                              data-testid={`button-complete-${request.id}`}
+                            >
+                              <CheckCircle className="h-4 w-4 mr-1" />
+                              Tamamlandı
+                            </Button>
                           )}
                         </div>
                       </div>

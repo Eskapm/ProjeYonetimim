@@ -729,3 +729,203 @@ export const insertSubscriptionRequestSchema = createInsertSchema(subscriptionRe
 
 export type InsertSubscriptionRequest = z.infer<typeof insertSubscriptionRequestSchema>;
 export type SubscriptionRequest = typeof subscriptionRequests.$inferSelect;
+
+// Enterprise talep durumları
+export const enterpriseRequestStatusEnum = ["Bekliyor", "İletişime Geçildi", "Tamamlandı", "İptal"] as const;
+
+// Enterprise talepleri tablosu
+export const enterpriseRequests = pgTable("enterprise_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  status: text("status").notNull().default("Bekliyor"),
+  adminNotes: text("admin_notes"),
+  processedBy: varchar("processed_by"),
+  processedAt: timestamp("processed_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertEnterpriseRequestSchema = createInsertSchema(enterpriseRequests).omit({
+  id: true,
+  processedBy: true,
+  processedAt: true,
+  createdAt: true,
+});
+
+export type InsertEnterpriseRequest = z.infer<typeof insertEnterpriseRequestSchema>;
+export type EnterpriseRequest = typeof enterpriseRequests.$inferSelect;
+
+// Organizasyon (Firma) tablosu
+export const organizations = pgTable("organizations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 255 }).notNull(),
+  ownerId: varchar("owner_id").notNull(),
+  plan: text("plan").notNull().default("starter"), // starter, pro, enterprise
+  maxUsers: integer("max_users").notNull().default(1),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertOrganizationSchema = createInsertSchema(organizations).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
+export type Organization = typeof organizations.$inferSelect;
+
+// Organizasyon rolleri
+export const organizationRoleEnum = ["owner", "project_manager", "site_supervisor", "accountant", "field_staff"] as const;
+
+// Organizasyon üyeleri tablosu
+export const organizationMembers = pgTable("organization_members", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  organizationId: varchar("organization_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  role: text("role").notNull().default("field_staff"), // owner, project_manager, site_supervisor, accountant, field_staff
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertOrganizationMemberSchema = createInsertSchema(organizationMembers).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertOrganizationMember = z.infer<typeof insertOrganizationMemberSchema>;
+export type OrganizationMember = typeof organizationMembers.$inferSelect;
+
+// Davet durumları
+export const invitationStatusEnum = ["pending", "accepted", "expired", "cancelled"] as const;
+
+// Davet tablosu
+export const invitations = pgTable("invitations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  organizationId: varchar("organization_id").notNull(),
+  email: varchar("email", { length: 255 }).notNull(),
+  role: text("role").notNull().default("field_staff"),
+  token: varchar("token", { length: 64 }).notNull(),
+  status: text("status").notNull().default("pending"),
+  invitedBy: varchar("invited_by").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertInvitationSchema = createInsertSchema(invitations).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertInvitation = z.infer<typeof insertInvitationSchema>;
+export type Invitation = typeof invitations.$inferSelect;
+
+// Rol izinleri - Modül bazlı erişim matrisi
+export const modulePermissions = {
+  projects: { view: true, create: true, edit: true, delete: true },
+  transactions: { view: true, create: true, edit: true, delete: true },
+  invoices: { view: true, create: true, edit: true, delete: true },
+  customers: { view: true, create: true, edit: true, delete: true },
+  subcontractors: { view: true, create: true, edit: true, delete: true },
+  contracts: { view: true, create: true, edit: true, delete: true },
+  progressPayments: { view: true, create: true, edit: true, delete: true },
+  budgetItems: { view: true, create: true, edit: true, delete: true },
+  siteDiary: { view: true, create: true, edit: true, delete: true },
+  timesheets: { view: true, create: true, edit: true, delete: true },
+  tasks: { view: true, create: true, edit: true, delete: true },
+  documents: { view: true, create: true, edit: true, delete: true },
+  paymentPlans: { view: true, create: true, edit: true, delete: true },
+  reports: { view: true, create: false, edit: false, delete: false },
+} as const;
+
+export type ModulePermission = { view: boolean; create: boolean; edit: boolean; delete: boolean };
+export type ModuleName = keyof typeof modulePermissions;
+
+// Önceden tanımlı rol izinleri
+export const defaultRolePermissions: Record<string, Record<ModuleName, ModulePermission>> = {
+  owner: {
+    projects: { view: true, create: true, edit: true, delete: true },
+    transactions: { view: true, create: true, edit: true, delete: true },
+    invoices: { view: true, create: true, edit: true, delete: true },
+    customers: { view: true, create: true, edit: true, delete: true },
+    subcontractors: { view: true, create: true, edit: true, delete: true },
+    contracts: { view: true, create: true, edit: true, delete: true },
+    progressPayments: { view: true, create: true, edit: true, delete: true },
+    budgetItems: { view: true, create: true, edit: true, delete: true },
+    siteDiary: { view: true, create: true, edit: true, delete: true },
+    timesheets: { view: true, create: true, edit: true, delete: true },
+    tasks: { view: true, create: true, edit: true, delete: true },
+    documents: { view: true, create: true, edit: true, delete: true },
+    paymentPlans: { view: true, create: true, edit: true, delete: true },
+    reports: { view: true, create: false, edit: false, delete: false },
+  },
+  project_manager: {
+    projects: { view: true, create: true, edit: true, delete: false },
+    transactions: { view: true, create: true, edit: true, delete: false },
+    invoices: { view: true, create: true, edit: true, delete: false },
+    customers: { view: true, create: true, edit: true, delete: false },
+    subcontractors: { view: true, create: true, edit: true, delete: false },
+    contracts: { view: true, create: true, edit: true, delete: false },
+    progressPayments: { view: true, create: true, edit: true, delete: false },
+    budgetItems: { view: true, create: true, edit: true, delete: false },
+    siteDiary: { view: true, create: true, edit: true, delete: false },
+    timesheets: { view: true, create: true, edit: true, delete: false },
+    tasks: { view: true, create: true, edit: true, delete: true },
+    documents: { view: true, create: true, edit: true, delete: false },
+    paymentPlans: { view: true, create: true, edit: true, delete: false },
+    reports: { view: true, create: false, edit: false, delete: false },
+  },
+  site_supervisor: {
+    projects: { view: true, create: false, edit: false, delete: false },
+    transactions: { view: false, create: false, edit: false, delete: false },
+    invoices: { view: false, create: false, edit: false, delete: false },
+    customers: { view: true, create: false, edit: false, delete: false },
+    subcontractors: { view: true, create: false, edit: false, delete: false },
+    contracts: { view: false, create: false, edit: false, delete: false },
+    progressPayments: { view: true, create: false, edit: false, delete: false },
+    budgetItems: { view: true, create: false, edit: false, delete: false },
+    siteDiary: { view: true, create: true, edit: true, delete: true },
+    timesheets: { view: true, create: true, edit: true, delete: true },
+    tasks: { view: true, create: true, edit: true, delete: false },
+    documents: { view: true, create: true, edit: false, delete: false },
+    paymentPlans: { view: false, create: false, edit: false, delete: false },
+    reports: { view: false, create: false, edit: false, delete: false },
+  },
+  accountant: {
+    projects: { view: true, create: false, edit: false, delete: false },
+    transactions: { view: true, create: true, edit: true, delete: true },
+    invoices: { view: true, create: true, edit: true, delete: true },
+    customers: { view: true, create: true, edit: true, delete: false },
+    subcontractors: { view: true, create: true, edit: true, delete: false },
+    contracts: { view: true, create: false, edit: false, delete: false },
+    progressPayments: { view: true, create: true, edit: true, delete: false },
+    budgetItems: { view: true, create: true, edit: true, delete: false },
+    siteDiary: { view: false, create: false, edit: false, delete: false },
+    timesheets: { view: true, create: false, edit: false, delete: false },
+    tasks: { view: false, create: false, edit: false, delete: false },
+    documents: { view: true, create: true, edit: false, delete: false },
+    paymentPlans: { view: true, create: true, edit: true, delete: false },
+    reports: { view: true, create: false, edit: false, delete: false },
+  },
+  field_staff: {
+    projects: { view: true, create: false, edit: false, delete: false },
+    transactions: { view: false, create: false, edit: false, delete: false },
+    invoices: { view: false, create: false, edit: false, delete: false },
+    customers: { view: false, create: false, edit: false, delete: false },
+    subcontractors: { view: false, create: false, edit: false, delete: false },
+    contracts: { view: false, create: false, edit: false, delete: false },
+    progressPayments: { view: false, create: false, edit: false, delete: false },
+    budgetItems: { view: false, create: false, edit: false, delete: false },
+    siteDiary: { view: true, create: true, edit: false, delete: false },
+    timesheets: { view: true, create: true, edit: false, delete: false },
+    tasks: { view: true, create: false, edit: false, delete: false },
+    documents: { view: true, create: false, edit: false, delete: false },
+    paymentPlans: { view: false, create: false, edit: false, delete: false },
+    reports: { view: false, create: false, edit: false, delete: false },
+  },
+};
+
+// Rol Türkçe isimleri
+export const roleDisplayNames: Record<string, string> = {
+  owner: "Firma Yöneticisi",
+  project_manager: "Proje Müdürü",
+  site_supervisor: "Şantiye Şefi",
+  accountant: "Muhasebeci",
+  field_staff: "Saha Personeli",
+};

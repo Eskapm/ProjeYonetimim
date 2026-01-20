@@ -124,6 +124,26 @@ export default function Pricing() {
     },
   });
 
+  const [enterpriseSubmitted, setEnterpriseSubmitted] = useState(false);
+
+  const createEnterpriseRequestMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/enterprise-requests", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      setEnterpriseSubmitted(true);
+      queryClient.invalidateQueries({ queryKey: ["/api/enterprise-requests"] });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Hata",
+        description: error.message || "Talep oluşturulurken bir hata oluştu",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleSelectPlan = (plan: string) => {
     if (!user) {
       toast({
@@ -144,7 +164,9 @@ export default function Pricing() {
     }
 
     if (plan === "enterprise") {
+      setEnterpriseSubmitted(false);
       setIsEnterpriseDialogOpen(true);
+      createEnterpriseRequestMutation.mutate();
       return;
     }
 
@@ -726,26 +748,38 @@ export default function Pricing() {
           </DialogHeader>
           
           <div className="py-6">
-            <div className="bg-gradient-to-br from-purple-50 to-blue-50 dark:from-purple-950/30 dark:to-blue-950/30 rounded-lg p-6 text-center space-y-4">
-              <div className="w-16 h-16 bg-purple-100 dark:bg-purple-900/50 rounded-full flex items-center justify-center mx-auto">
-                <CheckCircle className="h-8 w-8 text-purple-600" />
+            {createEnterpriseRequestMutation.isPending ? (
+              <div className="flex flex-col items-center gap-4 py-8">
+                <Loader2 className="h-10 w-10 animate-spin text-purple-600" />
+                <p className="text-muted-foreground">Talebiniz gönderiliyor...</p>
               </div>
-              
-              <div className="space-y-2">
-                <h3 className="text-lg font-semibold text-foreground">
-                  Talebiniz Alındı
-                </h3>
-                <p className="text-muted-foreground leading-relaxed">
-                  Enterprise plan talebiniz için teşekkür ederiz. Uzman ekibimiz en kısa sürede sizinle iletişime geçerek firmanıza özel çözümler sunacaktır.
-                </p>
+            ) : enterpriseSubmitted ? (
+              <div className="bg-gradient-to-br from-purple-50 to-blue-50 dark:from-purple-950/30 dark:to-blue-950/30 rounded-lg p-6 text-center space-y-4">
+                <div className="w-16 h-16 bg-purple-100 dark:bg-purple-900/50 rounded-full flex items-center justify-center mx-auto">
+                  <CheckCircle className="h-8 w-8 text-purple-600" />
+                </div>
+                
+                <div className="space-y-2">
+                  <h3 className="text-lg font-semibold text-foreground">
+                    Talebiniz Alındı
+                  </h3>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Enterprise plan talebiniz için teşekkür ederiz. Uzman ekibimiz en kısa sürede sizinle iletişime geçerek firmanıza özel çözümler sunacaktır.
+                  </p>
+                </div>
+                
+                <div className="pt-4 border-t border-border/50">
+                  <p className="text-sm text-muted-foreground">
+                    <span className="font-medium text-foreground">Beklenen Yanıt Süresi:</span> 1-2 iş günü
+                  </p>
+                </div>
               </div>
-              
-              <div className="pt-4 border-t border-border/50">
-                <p className="text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">Beklenen Yanıt Süresi:</span> 1-2 iş günü
-                </p>
+            ) : (
+              <div className="bg-destructive/10 rounded-lg p-6 text-center space-y-4">
+                <AlertCircle className="h-10 w-10 text-destructive mx-auto" />
+                <p className="text-muted-foreground">Talep gönderilirken bir hata oluştu. Lütfen tekrar deneyin.</p>
               </div>
-            </div>
+            )}
           </div>
 
           <DialogFooter>
@@ -753,8 +787,9 @@ export default function Pricing() {
               onClick={() => setIsEnterpriseDialogOpen(false)}
               className="w-full sm:w-auto"
               data-testid="button-close-enterprise-dialog"
+              disabled={createEnterpriseRequestMutation.isPending}
             >
-              Tamam
+              {createEnterpriseRequestMutation.isPending ? "Bekleyin..." : "Tamam"}
             </Button>
           </DialogFooter>
         </DialogContent>

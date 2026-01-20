@@ -38,6 +38,14 @@ import {
   type PasswordResetToken,
   type SubscriptionRequest,
   type InsertSubscriptionRequest,
+  type EnterpriseRequest,
+  type InsertEnterpriseRequest,
+  type Organization,
+  type InsertOrganization,
+  type OrganizationMember,
+  type InsertOrganizationMember,
+  type Invitation,
+  type InsertInvitation,
   users,
   projects,
   customers,
@@ -57,6 +65,10 @@ import {
   adminNotifications,
   passwordResetTokens,
   subscriptionRequests,
+  enterpriseRequests,
+  organizations,
+  organizationMembers,
+  invitations,
 } from "@shared/schema";
 import session, { type Store } from "express-session";
 import createMemoryStore from "memorystore";
@@ -206,6 +218,38 @@ export interface IStorage {
   getSubscriptionRequest(id: string): Promise<SubscriptionRequest | undefined>;
   createSubscriptionRequest(request: InsertSubscriptionRequest): Promise<SubscriptionRequest>;
   updateSubscriptionRequest(id: string, request: Partial<SubscriptionRequest>): Promise<SubscriptionRequest | undefined>;
+
+  // Enterprise Request methods
+  getEnterpriseRequests(): Promise<EnterpriseRequest[]>;
+  getEnterpriseRequestsByUser(userId: string): Promise<EnterpriseRequest[]>;
+  getEnterpriseRequest(id: string): Promise<EnterpriseRequest | undefined>;
+  createEnterpriseRequest(request: InsertEnterpriseRequest): Promise<EnterpriseRequest>;
+  updateEnterpriseRequest(id: string, request: Partial<EnterpriseRequest>): Promise<EnterpriseRequest | undefined>;
+
+  // Organization methods
+  getOrganization(id: string): Promise<Organization | undefined>;
+  getOrganizationByOwner(ownerId: string): Promise<Organization | undefined>;
+  createOrganization(org: InsertOrganization): Promise<Organization>;
+  updateOrganization(id: string, org: Partial<InsertOrganization>): Promise<Organization | undefined>;
+
+  // Organization Member methods
+  getOrganizationMembers(organizationId: string): Promise<OrganizationMember[]>;
+  getOrganizationMember(id: string): Promise<OrganizationMember | undefined>;
+  getOrganizationMemberByUser(organizationId: string, userId: string): Promise<OrganizationMember | undefined>;
+  createOrganizationMember(member: InsertOrganizationMember): Promise<OrganizationMember>;
+  updateOrganizationMember(id: string, member: Partial<InsertOrganizationMember>): Promise<OrganizationMember | undefined>;
+  deleteOrganizationMember(id: string): Promise<boolean>;
+  countOrganizationMembers(organizationId: string): Promise<number>;
+
+  // Invitation methods
+  getInvitations(organizationId: string): Promise<Invitation[]>;
+  getInvitation(id: string): Promise<Invitation | undefined>;
+  getInvitationByToken(token: string): Promise<Invitation | undefined>;
+  getInvitationByEmail(organizationId: string, email: string): Promise<Invitation | undefined>;
+  createInvitation(invitation: InsertInvitation): Promise<Invitation>;
+  updateInvitation(id: string, invitation: Partial<InsertInvitation>): Promise<Invitation | undefined>;
+  deleteInvitation(id: string): Promise<boolean>;
+  countPendingInvitations(organizationId: string): Promise<number>;
 
   sessionStore: Store;
 }
@@ -766,6 +810,131 @@ export class DatabaseStorage implements IStorage {
   async updateSubscriptionRequest(id: string, request: Partial<SubscriptionRequest>): Promise<SubscriptionRequest | undefined> {
     const [updated] = await db.update(subscriptionRequests).set(request).where(eq(subscriptionRequests.id, id)).returning();
     return updated;
+  }
+
+  // Enterprise Request methods
+  async getEnterpriseRequests(): Promise<EnterpriseRequest[]> {
+    return await db.select().from(enterpriseRequests);
+  }
+
+  async getEnterpriseRequestsByUser(userId: string): Promise<EnterpriseRequest[]> {
+    return await db.select().from(enterpriseRequests).where(eq(enterpriseRequests.userId, userId));
+  }
+
+  async getEnterpriseRequest(id: string): Promise<EnterpriseRequest | undefined> {
+    const [request] = await db.select().from(enterpriseRequests).where(eq(enterpriseRequests.id, id)).limit(1);
+    return request;
+  }
+
+  async createEnterpriseRequest(request: InsertEnterpriseRequest): Promise<EnterpriseRequest> {
+    const [newRequest] = await db.insert(enterpriseRequests).values(request).returning();
+    return newRequest;
+  }
+
+  async updateEnterpriseRequest(id: string, request: Partial<EnterpriseRequest>): Promise<EnterpriseRequest | undefined> {
+    const [updated] = await db.update(enterpriseRequests).set(request).where(eq(enterpriseRequests.id, id)).returning();
+    return updated;
+  }
+
+  // Organization methods
+  async getOrganization(id: string): Promise<Organization | undefined> {
+    const [org] = await db.select().from(organizations).where(eq(organizations.id, id)).limit(1);
+    return org;
+  }
+
+  async getOrganizationByOwner(ownerId: string): Promise<Organization | undefined> {
+    const [org] = await db.select().from(organizations).where(eq(organizations.ownerId, ownerId)).limit(1);
+    return org;
+  }
+
+  async createOrganization(org: InsertOrganization): Promise<Organization> {
+    const [newOrg] = await db.insert(organizations).values(org).returning();
+    return newOrg;
+  }
+
+  async updateOrganization(id: string, org: Partial<InsertOrganization>): Promise<Organization | undefined> {
+    const [updated] = await db.update(organizations).set(org).where(eq(organizations.id, id)).returning();
+    return updated;
+  }
+
+  // Organization Member methods
+  async getOrganizationMembers(organizationId: string): Promise<OrganizationMember[]> {
+    return await db.select().from(organizationMembers).where(eq(organizationMembers.organizationId, organizationId));
+  }
+
+  async getOrganizationMember(id: string): Promise<OrganizationMember | undefined> {
+    const [member] = await db.select().from(organizationMembers).where(eq(organizationMembers.id, id)).limit(1);
+    return member;
+  }
+
+  async getOrganizationMemberByUser(organizationId: string, userId: string): Promise<OrganizationMember | undefined> {
+    const [member] = await db.select().from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId)))
+      .limit(1);
+    return member;
+  }
+
+  async createOrganizationMember(member: InsertOrganizationMember): Promise<OrganizationMember> {
+    const [newMember] = await db.insert(organizationMembers).values(member).returning();
+    return newMember;
+  }
+
+  async updateOrganizationMember(id: string, member: Partial<InsertOrganizationMember>): Promise<OrganizationMember | undefined> {
+    const [updated] = await db.update(organizationMembers).set(member).where(eq(organizationMembers.id, id)).returning();
+    return updated;
+  }
+
+  async deleteOrganizationMember(id: string): Promise<boolean> {
+    const result = await db.delete(organizationMembers).where(eq(organizationMembers.id, id));
+    return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  async countOrganizationMembers(organizationId: string): Promise<number> {
+    const members = await db.select().from(organizationMembers).where(eq(organizationMembers.organizationId, organizationId));
+    return members.length;
+  }
+
+  // Invitation methods
+  async getInvitations(organizationId: string): Promise<Invitation[]> {
+    return await db.select().from(invitations).where(eq(invitations.organizationId, organizationId));
+  }
+
+  async getInvitation(id: string): Promise<Invitation | undefined> {
+    const [invitation] = await db.select().from(invitations).where(eq(invitations.id, id)).limit(1);
+    return invitation;
+  }
+
+  async getInvitationByToken(token: string): Promise<Invitation | undefined> {
+    const [invitation] = await db.select().from(invitations).where(eq(invitations.token, token)).limit(1);
+    return invitation;
+  }
+
+  async getInvitationByEmail(organizationId: string, email: string): Promise<Invitation | undefined> {
+    const [invitation] = await db.select().from(invitations)
+      .where(and(eq(invitations.organizationId, organizationId), eq(invitations.email, email)))
+      .limit(1);
+    return invitation;
+  }
+
+  async createInvitation(invitation: InsertInvitation): Promise<Invitation> {
+    const [newInvitation] = await db.insert(invitations).values(invitation).returning();
+    return newInvitation;
+  }
+
+  async updateInvitation(id: string, invitation: Partial<InsertInvitation>): Promise<Invitation | undefined> {
+    const [updated] = await db.update(invitations).set(invitation).where(eq(invitations.id, id)).returning();
+    return updated;
+  }
+
+  async deleteInvitation(id: string): Promise<boolean> {
+    const result = await db.delete(invitations).where(eq(invitations.id, id));
+    return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  async countPendingInvitations(organizationId: string): Promise<number> {
+    const pending = await db.select().from(invitations)
+      .where(and(eq(invitations.organizationId, organizationId), eq(invitations.status, "pending")));
+    return pending.length;
   }
 }
 
