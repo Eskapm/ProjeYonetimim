@@ -280,6 +280,7 @@ export default function Contracts() {
       advancePaymentRate: "0",
       advanceDeductionRate: "0",
       retentionRate: "0",
+      profitMargin: "0",
       paymentMethod: "",
       description: "",
       terms: "",
@@ -322,6 +323,7 @@ export default function Contracts() {
       advancePaymentRate: contract.advancePaymentRate || "0",
       advanceDeductionRate: (contract as any).advanceDeductionRate || "0",
       retentionRate: contract.retentionRate || "0",
+      profitMargin: (contract as any).profitMargin || "0",
       paymentMethod: (contract as any).paymentMethod || "",
       description: contract.description || "",
       terms: contract.terms || "",
@@ -722,7 +724,14 @@ export default function Contracts() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Proje *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={(value) => {
+                        field.onChange(value);
+                        // Proje seçildiğinde ve partyType "Müşteri" ise, projenin müşterisini otomatik seç
+                        const selectedProject = projects.find(p => p.id === value);
+                        if (selectedProject?.customerId && form.getValues("partyType") === "Müşteri") {
+                          form.setValue("relatedPartyId", selectedProject.customerId);
+                        }
+                      }} value={field.value}>
                         <FormControl>
                           <SelectTrigger data-testid="select-contract-project">
                             <SelectValue placeholder="Proje seçin" />
@@ -749,7 +758,18 @@ export default function Contracts() {
                       <FormLabel>Sözleşme Tarafı *</FormLabel>
                       <Select onValueChange={(value) => {
                         field.onChange(value);
-                        form.setValue("relatedPartyId", "");
+                        // Müşteri seçilirse ve proje varsa, projenin müşterisini otomatik seç
+                        if (value === "Müşteri") {
+                          const selectedProjectId = form.getValues("projectId");
+                          const selectedProject = projects.find(p => p.id === selectedProjectId);
+                          if (selectedProject?.customerId) {
+                            form.setValue("relatedPartyId", selectedProject.customerId);
+                          } else {
+                            form.setValue("relatedPartyId", "");
+                          }
+                        } else {
+                          form.setValue("relatedPartyId", "");
+                        }
                       }} value={field.value || "Müşteri"}>
                         <FormControl>
                           <SelectTrigger data-testid="select-contract-party-type">
@@ -769,40 +789,89 @@ export default function Contracts() {
                   )}
                 />
 
-                <FormField
-                  control={form.control}
-                  name="relatedPartyId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        {form.watch("partyType") === "Taşeron/Tedarikçi" ? "Taşeron/Tedarikçi" : "Müşteri"}
-                      </FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value || ""}>
-                        <FormControl>
-                          <SelectTrigger data-testid="select-contract-related-party">
-                            <SelectValue placeholder={form.watch("partyType") === "Taşeron/Tedarikçi" ? "Taşeron/Tedarikçi seçin" : "Müşteri seçin"} />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {form.watch("partyType") === "Taşeron/Tedarikçi" ? (
-                            subcontractors.map((sub) => (
+                {/* Müşteri alanı - sadece partyType "Müşteri" ve proje müşterisi yoksa göster */}
+                {form.watch("partyType") === "Müşteri" && (() => {
+                  const selectedProjectId = form.watch("projectId");
+                  const selectedProject = projects.find(p => p.id === selectedProjectId);
+                  const projectCustomer = selectedProject?.customerId 
+                    ? customers.find(c => c.id === selectedProject.customerId) 
+                    : null;
+                  
+                  if (projectCustomer) {
+                    return (
+                      <FormItem>
+                        <FormLabel>Müşteri</FormLabel>
+                        <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50">
+                          <span className="text-sm">{projectCustomer.name}</span>
+                          <span className="text-xs text-muted-foreground ml-2">(Projeden otomatik)</span>
+                        </div>
+                      </FormItem>
+                    );
+                  }
+                  return null;
+                })()}
+
+                {/* Müşteri seçimi - sadece proje müşterisi yoksa göster */}
+                {form.watch("partyType") === "Müşteri" && (() => {
+                  const selectedProjectId = form.watch("projectId");
+                  const selectedProject = projects.find(p => p.id === selectedProjectId);
+                  if (selectedProject?.customerId) return null;
+                  
+                  return (
+                    <FormField
+                      control={form.control}
+                      name="relatedPartyId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Müşteri</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value || ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-contract-related-party">
+                                <SelectValue placeholder="Müşteri seçin" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {customers.map((customer) => (
+                                <SelectItem key={customer.id} value={customer.id}>
+                                  {customer.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  );
+                })()}
+
+                {/* Taşeron/Tedarikçi seçimi */}
+                {form.watch("partyType") === "Taşeron/Tedarikçi" && (
+                  <FormField
+                    control={form.control}
+                    name="relatedPartyId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Taşeron/Tedarikçi</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ""}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-contract-related-party">
+                              <SelectValue placeholder="Taşeron/Tedarikçi seçin" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {subcontractors.map((sub) => (
                               <SelectItem key={sub.id} value={sub.id}>
                                 {sub.name}
                               </SelectItem>
-                            ))
-                          ) : (
-                            customers.map((customer) => (
-                              <SelectItem key={customer.id} value={customer.id}>
-                                {customer.name}
-                              </SelectItem>
-                            ))
-                          )}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
                 <FormField
                   control={form.control}
@@ -1124,6 +1193,30 @@ export default function Contracts() {
                     </FormItem>
                   )}
                 />
+
+                {/* Kar Marjı - sadece Maliyet + Kar için */}
+                {form.watch("contractType") === "Maliyet + Kar" && (
+                  <FormField
+                    control={form.control}
+                    name="profitMargin"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Kar Marjı (%)</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            value={field.value ?? "0"}
+                            type="number"
+                            step="0.01"
+                            placeholder="0"
+                            data-testid="input-contract-profit-margin"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
                 <FormField
                   control={form.control}

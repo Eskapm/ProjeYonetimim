@@ -628,6 +628,7 @@ export const insertContractSchema = baseInsertContractSchema.extend({
   vatRate: z.number().optional().default(20),
   subtotal: z.string().optional().default("0"),
   vatAmount: z.string().optional().default("0"),
+  profitMargin: z.string().optional().default("0"),
 });
 
 export type InsertContract = z.infer<typeof insertContractSchema>;

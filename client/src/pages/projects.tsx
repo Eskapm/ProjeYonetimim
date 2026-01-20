@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, Search, Loader2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, projectStatusEnum, contractTypeEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, projectStatusEnum, contractTypeEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -57,6 +57,11 @@ export default function Projects() {
   // Fetch customers for the form
   const { data: customers = [] } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
+  });
+
+  // Fetch contracts for the form
+  const { data: contracts = [] } = useQuery<Contract[]>({
+    queryKey: ["/api/contracts"],
   });
 
 
@@ -144,6 +149,12 @@ export default function Projects() {
       description: "",
       notes: "",
       customerId: "none",
+      contractId: "none",
+      contractType: "",
+      contractAmount: "",
+      profitMargin: "",
+      advancePayment: "",
+      advanceDeductionRate: "",
     },
   });
 
@@ -159,6 +170,7 @@ export default function Projects() {
       notes: data.notes || null,
       // Explicitly convert empty string, "none", or undefined to null
       customerId: (data.customerId === "" || data.customerId === "none" || !data.customerId) ? null : data.customerId,
+      contractId: (data.contractId === "" || data.contractId === "none" || !data.contractId) ? null : data.contractId,
       contractType: (data.contractType === "" || data.contractType === "none" || !data.contractType) ? null : data.contractType,
       contractAmount: data.contractAmount || null,
       profitMargin: data.profitMargin || null,
@@ -185,6 +197,7 @@ export default function Projects() {
       description: "",
       notes: "",
       customerId: "none",
+      contractId: "none",
       contractType: "",
       contractAmount: "",
       profitMargin: "",
@@ -206,6 +219,7 @@ export default function Projects() {
       description: project.description ?? "",
       notes: project.notes ?? "",
       customerId: project.customerId ?? "none",
+      contractId: (project as any).contractId ?? "none",
       contractType: project.contractType ?? "",
       contractAmount: project.contractAmount ?? "",
       profitMargin: project.profitMargin ?? "",
@@ -537,21 +551,48 @@ export default function Projects() {
 
                 <FormField
                   control={form.control}
-                  name="contractType"
+                  name="contractId"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Sözleşme Türü</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value || "none"}>
+                      <FormLabel>Sözleşme</FormLabel>
+                      <Select 
+                        onValueChange={(value) => {
+                          field.onChange(value);
+                          // Sözleşme seçildiğinde verileri otomatik doldur
+                          if (value && value !== "none") {
+                            const selectedContract = contracts.find(c => c.id === value);
+                            if (selectedContract) {
+                              form.setValue("contractType", selectedContract.contractType || "");
+                              form.setValue("contractAmount", selectedContract.totalAmount || "");
+                              form.setValue("advanceDeductionRate", (selectedContract as any).advanceDeductionRate || "");
+                              form.setValue("profitMargin", (selectedContract as any).profitMargin || "");
+                              // Avans ödemesi hesapla
+                              const advanceRate = Number(selectedContract.advancePaymentRate) || 0;
+                              const totalAmount = Number(selectedContract.totalAmount) || 0;
+                              const advancePayment = totalAmount > 0 && advanceRate > 0 ? (totalAmount * advanceRate / 100) : 0;
+                              form.setValue("advancePayment", advancePayment > 0 ? advancePayment.toFixed(2) : "");
+                            }
+                          } else {
+                            // Sözleşme temizlenirse alanları temizle
+                            form.setValue("contractType", "");
+                            form.setValue("contractAmount", "");
+                            form.setValue("advancePayment", "");
+                            form.setValue("advanceDeductionRate", "");
+                            form.setValue("profitMargin", "");
+                          }
+                        }} 
+                        value={field.value || "none"}
+                      >
                         <FormControl>
-                          <SelectTrigger data-testid="select-contract-type">
-                            <SelectValue placeholder="Sözleşme türü seçin" />
+                          <SelectTrigger data-testid="select-contract">
+                            <SelectValue placeholder="Sözleşme seçin" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
                           <SelectItem value="none">Sözleşme yok</SelectItem>
-                          {contractTypeEnum.map((type) => (
-                            <SelectItem key={type} value={type}>
-                              {type}
+                          {contracts.map((contract) => (
+                            <SelectItem key={contract.id} value={contract.id}>
+                              {contract.title} {contract.contractNumber ? `(${contract.contractNumber})` : ""}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -561,93 +602,41 @@ export default function Projects() {
                   )}
                 />
 
-                {form.watch("contractType") === "Anahtar Teslim" && (
-                  <FormField
-                    control={form.control}
-                    name="contractAmount"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Sözleşme Tutarı (TL)</FormLabel>
-                        <FormControl>
-                          <Input 
-                            {...field} 
-                            value={field.value ?? ""} 
-                            type="number" 
-                            step="0.01" 
-                            placeholder="0,00 TL" 
-                            data-testid="input-contract-amount" 
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
-
-                <FormField
-                  control={form.control}
-                  name="advancePayment"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Avans Ödemesi (TL)</FormLabel>
-                      <FormControl>
-                        <Input 
-                          {...field} 
-                          value={field.value ?? ""} 
-                          type="number" 
-                          step="0.01" 
-                          placeholder="0,00 TL" 
-                          data-testid="input-advance-payment" 
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="advanceDeductionRate"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Avans Kesinti Oranı (%)</FormLabel>
-                      <FormControl>
-                        <Input 
-                          {...field} 
-                          value={field.value ?? ""} 
-                          type="number" 
-                          step="0.01" 
-                          placeholder="0" 
-                          data-testid="input-advance-deduction-rate" 
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                {form.watch("contractType") === "Maliyet + Kar" && (
-                  <FormField
-                    control={form.control}
-                    name="profitMargin"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Kar Marjı (%)</FormLabel>
-                        <FormControl>
-                          <Input 
-                            {...field} 
-                            value={field.value ?? ""} 
-                            type="number" 
-                            step="0.01" 
-                            placeholder="0" 
-                            data-testid="input-profit-margin" 
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
+                {/* Sözleşme seçiliyse bilgilerini göster */}
+                {form.watch("contractId") && form.watch("contractId") !== "none" && (() => {
+                  const selectedContract = contracts.find(c => c.id === form.watch("contractId"));
+                  if (!selectedContract) return null;
+                  
+                  return (
+                    <div className="md:col-span-2 p-3 rounded-md border bg-muted/30 space-y-2">
+                      <h4 className="font-medium text-sm">Sözleşme Bilgileri (Otomatik)</h4>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                        <div>
+                          <span className="text-muted-foreground">Tür:</span>
+                          <span className="ml-1">{selectedContract.contractType || "-"}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Tutar:</span>
+                          <span className="ml-1 font-mono">{Number(selectedContract.totalAmount || 0).toLocaleString("tr-TR")} TL</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Avans Oranı:</span>
+                          <span className="ml-1">%{selectedContract.advancePaymentRate || "0"}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Avans Kesinti:</span>
+                          <span className="ml-1">%{(selectedContract as any).advanceDeductionRate || "0"}</span>
+                        </div>
+                        {selectedContract.contractType === "Maliyet + Kar" && (
+                          <div>
+                            <span className="text-muted-foreground">Kar Marjı:</span>
+                            <span className="ml-1">%{(selectedContract as any).profitMargin || "0"}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <FormField
                   control={form.control}
