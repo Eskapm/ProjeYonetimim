@@ -4,6 +4,7 @@ import {
   ArrowLeftRight, 
   FileText, 
   Users, 
+  Users2,
   UserCircle, 
   BarChart3,
   CalendarDays,
@@ -63,6 +64,7 @@ const menuItems: MenuItem[] = [
   { title: "Raporlar", url: "/raporlar", icon: BarChart3, roles: ["admin", "subscriber"] },
   { title: "Abonelik Planları", url: "/abonelik", icon: CreditCard, roles: ["admin", "subscriber", "demo"] },
   { title: "Aboneliğim", url: "/aboneligim", icon: Wallet, roles: ["admin", "subscriber", "demo"] },
+  { title: "Takım Yönetimi", url: "/takim", icon: Users2, roles: ["admin", "subscriber"] },
 ];
 
 const adminMenuItems: MenuItem[] = [

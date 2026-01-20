@@ -62,6 +62,51 @@ function requireSubscriber(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+// Modül erişim kontrolü middleware factory
+type ModuleName = "projects" | "transactions" | "invoices" | "customers" | "subcontractors" | "contracts" | "progressPayments" | "budgetItems" | "siteDiary" | "timesheets" | "tasks" | "documents" | "paymentPlans" | "reports";
+type PermissionAction = "view" | "create" | "edit" | "delete";
+
+function requireModulePermission(moduleName: ModuleName, action: PermissionAction) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).send("Giriş yapmanız gerekiyor");
+    }
+    
+    const user = req.user as any;
+    
+    // Admin her şeyi yapabilir
+    if (user.role === "admin") {
+      return next();
+    }
+    
+    // Organizasyona üye olmayan subscriber/demo kullanıcılar tüm izinlere sahip
+    const membership = await storage.getOrganizationMemberByUser(user.id);
+    if (!membership) {
+      // Demo kullanıcı kontrolü - sadece yazma işlemlerinde
+      if (user.role === "demo" && action !== "view") {
+        return res.status(403).json({ 
+          message: "Demo hesapla bu işlemi yapamazsınız. Tam erişim için abonelik satın alın.",
+          upgradeRequired: true
+        });
+      }
+      return next();
+    }
+    
+    // Organizasyon üyesi için izin kontrolü
+    const rolePermissions = defaultRolePermissions[membership.role as keyof typeof defaultRolePermissions];
+    if (!rolePermissions) {
+      return res.status(403).send("Geçersiz rol");
+    }
+    
+    const modulePermission = rolePermissions[moduleName];
+    if (!modulePermission || !modulePermission[action]) {
+      return res.status(403).send(`Bu modül için ${action === "view" ? "görüntüleme" : action === "create" ? "oluşturma" : action === "edit" ? "düzenleme" : "silme"} yetkiniz yok`);
+    }
+    
+    next();
+  };
+}
+
 // Yazma işlemleri için middleware - demo kullanıcıları tamamen engeller
 function requireWriteAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.isAuthenticated()) {

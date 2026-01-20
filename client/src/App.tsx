@@ -31,6 +31,8 @@ import Documents from "@/pages/documents";
 import Pricing from "@/pages/pricing";
 import MySubscription from "@/pages/my-subscription";
 import AdminPanel from "@/pages/admin";
+import TeamPage from "@/pages/team";
+import AcceptInvitationPage from "@/pages/accept-invitation";
 import AuthPage from "@/pages/auth-page";
 import NotFound from "@/pages/not-found";
 import logoUrl from "@assets/ESKA LOGO TASARIMI_1761497797352.png";
@@ -105,6 +107,8 @@ function Router() {
       <ProtectedRoute path="/abonelik" component={Pricing} />
       <ProtectedRoute path="/aboneligim" component={MySubscription} />
       <ProtectedRoute path="/admin" component={AdminPanel} />
+      <ProtectedRoute path="/takim" component={TeamPage} />
+      <Route path="/davet/:token" component={AcceptInvitationPage} />
       <Route path="/auth" component={AuthPage} />
       <Route component={NotFound} />
     </Switch>
