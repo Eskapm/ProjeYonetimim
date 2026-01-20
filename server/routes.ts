@@ -410,10 +410,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.status(201).json(transaction);
     } catch (error: any) {
+      console.error("Transaction create error:", error);
       if (error instanceof ZodError) {
         return res.status(400).send(error.message || "Geçersiz işlem verisi");
       }
-      res.status(500).send("İşlem oluşturulurken hata oluştu");
+      res.status(500).send("İşlem oluşturulurken hata oluştu: " + (error.message || "Bilinmeyen hata"));
     }
   });
 
