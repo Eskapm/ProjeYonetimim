@@ -235,7 +235,8 @@ export interface IStorage {
   // Organization Member methods
   getOrganizationMembers(organizationId: string): Promise<OrganizationMember[]>;
   getOrganizationMember(id: string): Promise<OrganizationMember | undefined>;
-  getOrganizationMemberByUser(organizationId: string, userId: string): Promise<OrganizationMember | undefined>;
+  getOrganizationMemberByUser(userId: string): Promise<OrganizationMember | undefined>;
+  getOrganizationMemberByOrgAndUser(organizationId: string, userId: string): Promise<OrganizationMember | undefined>;
   createOrganizationMember(member: InsertOrganizationMember): Promise<OrganizationMember>;
   updateOrganizationMember(id: string, member: Partial<InsertOrganizationMember>): Promise<OrganizationMember | undefined>;
   deleteOrganizationMember(id: string): Promise<boolean>;
@@ -867,7 +868,14 @@ export class DatabaseStorage implements IStorage {
     return member;
   }
 
-  async getOrganizationMemberByUser(organizationId: string, userId: string): Promise<OrganizationMember | undefined> {
+  async getOrganizationMemberByUser(userId: string): Promise<OrganizationMember | undefined> {
+    const [member] = await db.select().from(organizationMembers)
+      .where(eq(organizationMembers.userId, userId))
+      .limit(1);
+    return member;
+  }
+
+  async getOrganizationMemberByOrgAndUser(organizationId: string, userId: string): Promise<OrganizationMember | undefined> {
     const [member] = await db.select().from(organizationMembers)
       .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId)))
       .limit(1);
