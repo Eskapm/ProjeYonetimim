@@ -3,8 +3,10 @@ import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
+import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions } from "@shared/schema";
 import { ZodError } from "zod";
+import { sendInvitationEmail } from "./email";
+import { nanoid } from "nanoid";
 import { DEMO_LIMITS, getDemoLimitMessage, type DemoLimitKey } from "@shared/demoLimits";
 import multer from "multer";
 import path from "path";
@@ -2136,6 +2138,408 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(updated);
     } catch (error) {
       res.status(500).send("Enterprise talebi güncellenirken hata oluştu");
+    }
+  });
+
+  // =============================================
+  // Organizasyon (Firma) Yönetimi API
+  // =============================================
+
+  // Kullanıcının organizasyonunu getir
+  app.get("/api/organization", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership) {
+        return res.json(null);
+      }
+      
+      const organization = await storage.getOrganization(membership.organizationId);
+      if (!organization) {
+        return res.json(null);
+      }
+      
+      res.json({
+        organization,
+        membership,
+      });
+    } catch (error) {
+      res.status(500).send("Organizasyon bilgileri yüklenirken hata oluştu");
+    }
+  });
+
+  // Yeni organizasyon oluştur
+  app.post("/api/organizations", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Sadece Pro veya Enterprise kullanıcılar organizasyon oluşturabilir
+      if (user.role !== "subscriber" && user.role !== "admin") {
+        return res.status(403).send("Organizasyon oluşturmak için Pro veya Enterprise plana sahip olmanız gerekiyor");
+      }
+      
+      // Kullanıcı zaten bir organizasyona üyeyse
+      const existingMembership = await storage.getOrganizationMemberByUser(user.id);
+      if (existingMembership) {
+        return res.status(400).send("Zaten bir organizasyona üyesiniz");
+      }
+      
+      const data = insertOrganizationSchema.parse({
+        ...req.body,
+        ownerId: user.id,
+      });
+      
+      const organization = await storage.createOrganization(data);
+      
+      // Oluşturan kullanıcıyı owner olarak ekle
+      await storage.createOrganizationMember({
+        organizationId: organization.id,
+        userId: user.id,
+        role: "owner",
+      });
+      
+      res.json(organization);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return res.status(400).json(error.errors);
+      }
+      res.status(500).send("Organizasyon oluşturulurken hata oluştu");
+    }
+  });
+
+  // Organizasyon güncelle
+  app.patch("/api/organizations/:id", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const organization = await storage.getOrganization(req.params.id);
+      
+      if (!organization) {
+        return res.status(404).send("Organizasyon bulunamadı");
+      }
+      
+      // Sadece owner güncelleyebilir
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      if (!membership || membership.organizationId !== organization.id || membership.role !== "owner") {
+        return res.status(403).send("Bu işlem için yetkiniz yok");
+      }
+      
+      const updated = await storage.updateOrganization(req.params.id, req.body);
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Organizasyon güncellenirken hata oluştu");
+    }
+  });
+
+  // Organizasyon üyelerini getir
+  app.get("/api/organizations/:id/members", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.id) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      const members = await storage.getOrganizationMembers(req.params.id);
+      
+      // Kullanıcı bilgilerini ekle
+      const membersWithUser = await Promise.all(members.map(async (member) => {
+        const memberUser = await storage.getUser(member.userId);
+        return {
+          ...member,
+          user: memberUser ? {
+            id: memberUser.id,
+            username: memberUser.username,
+            fullName: memberUser.fullName,
+            email: memberUser.email,
+          } : null,
+        };
+      }));
+      
+      res.json(membersWithUser);
+    } catch (error) {
+      res.status(500).send("Üyeler yüklenirken hata oluştu");
+    }
+  });
+
+  // Üye rolünü güncelle
+  app.patch("/api/organizations/:orgId/members/:memberId", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      // Sadece owner veya project_manager rol değiştirebilir
+      if (membership.role !== "owner" && membership.role !== "project_manager") {
+        return res.status(403).send("Rol değiştirmek için yetkiniz yok");
+      }
+      
+      const targetMember = await storage.getOrganizationMember(req.params.memberId);
+      if (!targetMember) {
+        return res.status(404).send("Üye bulunamadı");
+      }
+      
+      // Owner rolünü sadece owner değiştirebilir
+      if (targetMember.role === "owner" && membership.role !== "owner") {
+        return res.status(403).send("Owner rolünü değiştirmek için yetkiniz yok");
+      }
+      
+      // Birisi başka birini owner yapamaz
+      if (req.body.role === "owner" && membership.role !== "owner") {
+        return res.status(403).send("Owner rolü atamak için yetkiniz yok");
+      }
+      
+      const updated = await storage.updateOrganizationMember(req.params.memberId, { role: req.body.role });
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Üye rolü güncellenirken hata oluştu");
+    }
+  });
+
+  // Üye çıkar
+  app.delete("/api/organizations/:orgId/members/:memberId", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      const targetMember = await storage.getOrganizationMember(req.params.memberId);
+      if (!targetMember) {
+        return res.status(404).send("Üye bulunamadı");
+      }
+      
+      // Owner kendini çıkaramaz
+      if (targetMember.role === "owner") {
+        return res.status(403).send("Owner organizasyondan çıkarılamaz");
+      }
+      
+      // Sadece owner veya project_manager üye çıkarabilir
+      if (membership.role !== "owner" && membership.role !== "project_manager") {
+        return res.status(403).send("Üye çıkarmak için yetkiniz yok");
+      }
+      
+      await storage.deleteOrganizationMember(req.params.memberId);
+      res.json({ message: "Üye başarıyla çıkarıldı" });
+    } catch (error) {
+      res.status(500).send("Üye çıkarılırken hata oluştu");
+    }
+  });
+
+  // =============================================
+  // Davet Sistemi API
+  // =============================================
+
+  // Davet gönder
+  app.post("/api/organizations/:id/invitations", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.id) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      // Sadece owner veya project_manager davet gönderebilir
+      if (membership.role !== "owner" && membership.role !== "project_manager") {
+        return res.status(403).send("Davet göndermek için yetkiniz yok");
+      }
+      
+      const organization = await storage.getOrganization(req.params.id);
+      if (!organization) {
+        return res.status(404).send("Organizasyon bulunamadı");
+      }
+      
+      // Plan limitini kontrol et
+      const members = await storage.getOrganizationMembers(req.params.id);
+      const pendingInvitations = await storage.getOrganizationInvitations(req.params.id);
+      const pendingCount = pendingInvitations.filter(i => i.status === "Bekliyor").length;
+      
+      // Pro plan: 5 kullanıcı, Enterprise: sınırsız
+      if (organization.plan === "pro" && members.length + pendingCount >= 5) {
+        return res.status(403).send("Pro planında maksimum 5 kullanıcı olabilir. Enterprise plana yükseltin.");
+      }
+      
+      const token = nanoid(32);
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 7); // 7 gün geçerli
+      
+      const invitationData = insertInvitationSchema.parse({
+        organizationId: req.params.id,
+        email: req.body.email,
+        role: req.body.role || "field_staff",
+        invitedBy: user.id,
+        token,
+        expiresAt,
+      });
+      
+      const invitation = await storage.createInvitation(invitationData);
+      
+      // E-posta gönder
+      await sendInvitationEmail({
+        inviteeEmail: req.body.email,
+        inviterName: user.fullName || user.username,
+        organizationName: organization.name,
+        roleName: req.body.role || "field_staff",
+        inviteToken: token,
+        expiresAt,
+      });
+      
+      res.json(invitation);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return res.status(400).json(error.errors);
+      }
+      console.error("Davet gönderme hatası:", error);
+      res.status(500).send("Davet gönderilirken hata oluştu");
+    }
+  });
+
+  // Organizasyon davetlerini getir
+  app.get("/api/organizations/:id/invitations", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.id) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      const invitations = await storage.getOrganizationInvitations(req.params.id);
+      res.json(invitations);
+    } catch (error) {
+      res.status(500).send("Davetler yüklenirken hata oluştu");
+    }
+  });
+
+  // Davet iptal et
+  app.delete("/api/invitations/:id", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const invitation = await storage.getInvitation(req.params.id);
+      
+      if (!invitation) {
+        return res.status(404).send("Davet bulunamadı");
+      }
+      
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      if (!membership || membership.organizationId !== invitation.organizationId) {
+        return res.status(403).send("Bu daveti iptal etme yetkiniz yok");
+      }
+      
+      await storage.deleteInvitation(req.params.id);
+      res.json({ message: "Davet iptal edildi" });
+    } catch (error) {
+      res.status(500).send("Davet iptal edilirken hata oluştu");
+    }
+  });
+
+  // Davet kabul et (token ile)
+  app.post("/api/invitations/accept", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const { token } = req.body;
+      
+      const invitation = await storage.getInvitationByToken(token);
+      
+      if (!invitation) {
+        return res.status(404).send("Geçersiz veya süresi dolmuş davet");
+      }
+      
+      if (invitation.status !== "Bekliyor") {
+        return res.status(400).send("Bu davet zaten kullanılmış");
+      }
+      
+      if (new Date(invitation.expiresAt) < new Date()) {
+        return res.status(400).send("Davet süresi dolmuş");
+      }
+      
+      // Kullanıcı zaten bir organizasyona üyeyse
+      const existingMembership = await storage.getOrganizationMemberByUser(user.id);
+      if (existingMembership) {
+        return res.status(400).send("Zaten bir organizasyona üyesiniz");
+      }
+      
+      // Üyelik oluştur
+      await storage.createOrganizationMember({
+        organizationId: invitation.organizationId,
+        userId: user.id,
+        role: invitation.role,
+      });
+      
+      // Daveti kabul edildi olarak işaretle
+      await storage.updateInvitation(invitation.id, {
+        status: "Kabul Edildi",
+        acceptedAt: new Date(),
+      });
+      
+      const organization = await storage.getOrganization(invitation.organizationId);
+      
+      res.json({
+        message: "Daveti başarıyla kabul ettiniz",
+        organization,
+      });
+    } catch (error) {
+      console.error("Davet kabul hatası:", error);
+      res.status(500).send("Davet kabul edilirken hata oluştu");
+    }
+  });
+
+  // Davet bilgilerini getir (token ile, giriş yapmadan)
+  app.get("/api/invitations/token/:token", async (req, res) => {
+    try {
+      const invitation = await storage.getInvitationByToken(req.params.token);
+      
+      if (!invitation) {
+        return res.status(404).send("Geçersiz davet");
+      }
+      
+      const organization = await storage.getOrganization(invitation.organizationId);
+      const inviter = await storage.getUser(invitation.invitedBy);
+      
+      res.json({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        status: invitation.status,
+        expiresAt: invitation.expiresAt,
+        organizationName: organization?.name,
+        inviterName: inviter?.fullName || inviter?.username,
+      });
+    } catch (error) {
+      res.status(500).send("Davet bilgileri yüklenirken hata oluştu");
+    }
+  });
+
+  // Kullanıcı izinlerini getir
+  app.get("/api/permissions", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership) {
+        // Organizasyona üye değilse varsayılan izinler
+        return res.json({
+          role: user.role,
+          permissions: defaultRolePermissions.owner, // Admin/subscriber için tüm izinler
+        });
+      }
+      
+      const permissions = defaultRolePermissions[membership.role as keyof typeof defaultRolePermissions];
+      
+      res.json({
+        role: membership.role,
+        organizationId: membership.organizationId,
+        permissions,
+      });
+    } catch (error) {
+      res.status(500).send("İzinler yüklenirken hata oluştu");
     }
   });
 
