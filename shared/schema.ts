@@ -695,3 +695,37 @@ export const insertDocumentSchema = createInsertSchema(documents).omit({
 
 export type InsertDocument = z.infer<typeof insertDocumentSchema>;
 export type Document = typeof documents.$inferSelect;
+
+// Abonelik talep durumları
+export const subscriptionRequestStatusEnum = ["Bekliyor", "Onaylandı", "Reddedildi", "İptal"] as const;
+
+// Abonelik planları
+export const subscriptionPlanEnum = ["starter", "pro", "enterprise"] as const;
+
+// Abonelik periyotları
+export const subscriptionPeriodEnum = ["monthly", "yearly"] as const;
+
+// Abonelik talepleri tablosu
+export const subscriptionRequests = pgTable("subscription_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  plan: text("plan").notNull(), // starter, pro, enterprise
+  period: text("period").notNull(), // monthly, yearly
+  amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+  status: text("status").notNull().default("Bekliyor"),
+  notes: text("notes"), // Kullanıcı notu (havale açıklaması vb.)
+  adminNotes: text("admin_notes"), // Admin notu
+  processedBy: varchar("processed_by"), // Onaylayan admin
+  processedAt: timestamp("processed_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertSubscriptionRequestSchema = createInsertSchema(subscriptionRequests).omit({
+  id: true,
+  processedBy: true,
+  processedAt: true,
+  createdAt: true,
+});
+
+export type InsertSubscriptionRequest = z.infer<typeof insertSubscriptionRequestSchema>;
+export type SubscriptionRequest = typeof subscriptionRequests.$inferSelect;

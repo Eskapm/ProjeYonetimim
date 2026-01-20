@@ -36,6 +36,8 @@ import {
   type AdminNotification,
   type InsertAdminNotification,
   type PasswordResetToken,
+  type SubscriptionRequest,
+  type InsertSubscriptionRequest,
   users,
   projects,
   customers,
@@ -54,6 +56,7 @@ import {
   documents,
   adminNotifications,
   passwordResetTokens,
+  subscriptionRequests,
 } from "@shared/schema";
 import session, { type Store } from "express-session";
 import createMemoryStore from "memorystore";
@@ -196,6 +199,13 @@ export interface IStorage {
   createDocument(doc: InsertDocument): Promise<Document>;
   updateDocument(id: string, doc: Partial<InsertDocument>): Promise<Document | undefined>;
   deleteDocument(id: string): Promise<boolean>;
+
+  // Subscription Request methods
+  getSubscriptionRequests(): Promise<SubscriptionRequest[]>;
+  getSubscriptionRequestsByUser(userId: string): Promise<SubscriptionRequest[]>;
+  getSubscriptionRequest(id: string): Promise<SubscriptionRequest | undefined>;
+  createSubscriptionRequest(request: InsertSubscriptionRequest): Promise<SubscriptionRequest>;
+  updateSubscriptionRequest(id: string, request: Partial<SubscriptionRequest>): Promise<SubscriptionRequest | undefined>;
 
   sessionStore: Store;
 }
@@ -732,6 +742,30 @@ export class DatabaseStorage implements IStorage {
   async deleteDocument(id: string): Promise<boolean> {
     const result = await db.delete(documents).where(eq(documents.id, id));
     return result.rowCount ? result.rowCount > 0 : false;
+  }
+
+  // Subscription Request methods
+  async getSubscriptionRequests(): Promise<SubscriptionRequest[]> {
+    return await db.select().from(subscriptionRequests);
+  }
+
+  async getSubscriptionRequestsByUser(userId: string): Promise<SubscriptionRequest[]> {
+    return await db.select().from(subscriptionRequests).where(eq(subscriptionRequests.userId, userId));
+  }
+
+  async getSubscriptionRequest(id: string): Promise<SubscriptionRequest | undefined> {
+    const [request] = await db.select().from(subscriptionRequests).where(eq(subscriptionRequests.id, id)).limit(1);
+    return request;
+  }
+
+  async createSubscriptionRequest(request: InsertSubscriptionRequest): Promise<SubscriptionRequest> {
+    const [newRequest] = await db.insert(subscriptionRequests).values(request).returning();
+    return newRequest;
+  }
+
+  async updateSubscriptionRequest(id: string, request: Partial<SubscriptionRequest>): Promise<SubscriptionRequest | undefined> {
+    const [updated] = await db.update(subscriptionRequests).set(request).where(eq(subscriptionRequests.id, id)).returning();
+    return updated;
   }
 }
 
