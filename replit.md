@@ -106,6 +106,21 @@ Preferred communication style: Simple, everyday language.
 *   **Bildirim Modülü**: `server/email.ts` dosyasında e-posta gönderme işlevleri. HTML formatında profesyonel bildirim şablonları.
 *   **Yeni Kayıt Bildirimi**: Kullanıcı kayıt olduğunda admin'e detaylı bilgi içeren e-posta gönderilir (ad soyad, kullanıcı adı, e-posta, firma, konum, kayıt tarihi).
 
+### Abonelik Yönetimi (Subscription Management)
+
+*   **Banka Havalesi ile Ödeme**: Stripe yerine banka havalesi ile abonelik sistemi. Kullanıcılar plan seçip talep oluşturur, admin onaylar.
+*   **Subscription Requests Tablosu**: `subscription_requests` tablosu ile talep takibi. Plan, periyot, tutar, durum ve admin notları.
+*   **Kullanıcı Akışı**:
+    1. Fiyatlandırma sayfasından plan seçilir (/abonelik)
+    2. Aylık/Yıllık periyot seçilir
+    3. Banka havale bilgileri görüntülenir (IBAN, hesap sahibi)
+    4. Talep oluşturulur, kullanıcı havale yapar
+    5. Admin onayladığında kullanıcı subscriber olur
+*   **Admin Akışı**: Yönetim panelinde "Abonelik Talepleri" sekmesi. Bekleyen talepleri onaylama/reddetme, admin notu ekleme.
+*   **Aboneliğim Sayfası** (/aboneligim): Mevcut abonelik durumu, bekleyen talepler ve talep geçmişi.
+*   **Banka Bilgileri**: `client/src/pages/pricing.tsx` ve `my-subscription.tsx` içinde tanımlı.
+*   **Plan Tipleri**: starter (499 TL/ay), pro (1499 TL/ay), enterprise (özel fiyat).
+
 ### Demo Kullanıcı Limitleri
 
 *   **Limit Yapılandırması**: `shared/demoLimits.ts` dosyasında merkezi limit konfigürasyonu.

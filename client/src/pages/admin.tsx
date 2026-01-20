@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
@@ -29,9 +29,38 @@ import {
   Mail,
   Phone,
   Building,
-  MapPin
+  MapPin,
+  CreditCard,
+  XCircle,
+  Loader2,
+  Star,
+  Zap,
+  Building2
 } from "lucide-react";
-import type { AdminNotification, PublicUser } from "@shared/schema";
+import { Textarea } from "@/components/ui/textarea";
+import type { AdminNotification, PublicUser, SubscriptionRequest } from "@shared/schema";
+
+interface SubscriptionRequestWithUser extends SubscriptionRequest {
+  user?: {
+    id: string;
+    username: string;
+    fullName?: string | null;
+    email?: string | null;
+    companyName?: string | null;
+  } | null;
+}
+
+const planNames: Record<string, string> = {
+  starter: "Starter",
+  pro: "Pro",
+  enterprise: "Enterprise"
+};
+
+const planIcons: Record<string, typeof Star> = {
+  starter: Star,
+  pro: Zap,
+  enterprise: Building2,
+};
 
 export default function AdminPanel() {
   const { user } = useAuth();
@@ -40,11 +69,34 @@ export default function AdminPanel() {
   const [selectedUser, setSelectedUser] = useState<PublicUser | null>(null);
   const [showUserDialog, setShowUserDialog] = useState(false);
   const [subscriptionDate, setSubscriptionDate] = useState("");
+  const [adminNotesMap, setAdminNotesMap] = useState<Record<string, string>>({});
+  const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user?.role !== "admin") {
+      setLocation("/");
+    }
+  }, [user?.role, setLocation]);
 
   if (user?.role !== "admin") {
-    setLocation("/");
-    return null;
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
   }
+
+  const getAdminNotes = (requestId: string) => adminNotesMap[requestId] || "";
+  const setAdminNotes = (requestId: string, notes: string) => {
+    setAdminNotesMap(prev => ({ ...prev, [requestId]: notes }));
+  };
+  const clearAdminNotes = (requestId: string) => {
+    setAdminNotesMap(prev => {
+      const newMap = { ...prev };
+      delete newMap[requestId];
+      return newMap;
+    });
+  };
 
   const { data: notifications = [], isLoading: loadingNotifications } = useQuery<AdminNotification[]>({
     queryKey: ["/api/admin/notifications"],
@@ -52,6 +104,43 @@ export default function AdminPanel() {
 
   const { data: users = [], isLoading: loadingUsers } = useQuery<PublicUser[]>({
     queryKey: ["/api/admin/users"],
+  });
+
+  const { data: subscriptionRequests = [], isLoading: loadingRequests } = useQuery<SubscriptionRequestWithUser[]>({
+    queryKey: ["/api/admin/subscription-requests"],
+  });
+
+  const pendingRequests = subscriptionRequests.filter(r => r.status === "Bekliyor");
+
+  const approveRequestMutation = useMutation({
+    mutationFn: async ({ id, adminNotes }: { id: string; adminNotes: string }) => {
+      return await apiRequest("PATCH", `/api/admin/subscription-requests/${id}/approve`, { adminNotes });
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/subscription-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      setProcessingRequestId(null);
+      clearAdminNotes(variables.id);
+      toast({ title: "Abonelik talebi onaylandı", description: "Kullanıcı artık abone statüsünde." });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Hata", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const rejectRequestMutation = useMutation({
+    mutationFn: async ({ id, adminNotes }: { id: string; adminNotes: string }) => {
+      return await apiRequest("PATCH", `/api/admin/subscription-requests/${id}/reject`, { adminNotes });
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/subscription-requests"] });
+      setProcessingRequestId(null);
+      clearAdminNotes(variables.id);
+      toast({ title: "Abonelik talebi reddedildi" });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Hata", description: error.message, variant: "destructive" });
+    },
   });
 
   const markAsReadMutation = useMutation({
@@ -195,6 +284,13 @@ export default function AdminPanel() {
           <TabsTrigger value="users" className="gap-2">
             <Users className="h-4 w-4" />
             Kullanıcılar
+          </TabsTrigger>
+          <TabsTrigger value="subscriptions" className="gap-2">
+            <CreditCard className="h-4 w-4" />
+            Abonelik Talepleri
+            {pendingRequests.length > 0 && (
+              <Badge variant="destructive" className="ml-1">{pendingRequests.length}</Badge>
+            )}
           </TabsTrigger>
         </TabsList>
 
@@ -375,6 +471,176 @@ export default function AdminPanel() {
                     ))}
                   </TableBody>
                 </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="subscriptions" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Abonelik Talepleri</CardTitle>
+              <CardDescription>Banka havalesi ile yapılan abonelik taleplerini yönetin</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {loadingRequests ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                </div>
+              ) : subscriptionRequests.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">Henüz abonelik talebi yok</p>
+              ) : (
+                <div className="space-y-4">
+                  {subscriptionRequests.map((request) => {
+                    const PlanIcon = planIcons[request.plan] || Star;
+                    const isPending = request.status === "Bekliyor";
+                    const isProcessing = processingRequestId === request.id;
+
+                    return (
+                      <div 
+                        key={request.id} 
+                        className={`p-4 rounded-lg border ${
+                          isPending 
+                            ? "bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-800" 
+                            : request.status === "Onaylandı"
+                            ? "bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800"
+                            : "bg-muted/50"
+                        }`}
+                        data-testid={`subscription-request-${request.id}`}
+                      >
+                        <div className="flex items-start justify-between gap-4 flex-wrap">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-3 mb-2 flex-wrap">
+                              <div className="p-2 rounded-full bg-muted">
+                                <PlanIcon className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <p className="font-semibold">{request.user?.fullName || request.user?.username || "Bilinmeyen"}</p>
+                                <p className="text-sm text-muted-foreground">@{request.user?.username} - {request.user?.email}</p>
+                              </div>
+                              <Badge 
+                                className={
+                                  request.status === "Bekliyor" ? "bg-amber-500" :
+                                  request.status === "Onaylandı" ? "bg-green-500" :
+                                  request.status === "Reddedildi" ? "bg-red-500" : ""
+                                }
+                              >
+                                {request.status}
+                              </Badge>
+                            </div>
+
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm mt-3">
+                              <div>
+                                <span className="text-muted-foreground">Plan:</span>
+                                <p className="font-medium">{planNames[request.plan]}</p>
+                              </div>
+                              <div>
+                                <span className="text-muted-foreground">Periyot:</span>
+                                <p className="font-medium">{request.period === "yearly" ? "Yıllık" : "Aylık"}</p>
+                              </div>
+                              <div>
+                                <span className="text-muted-foreground">Tutar:</span>
+                                <p className="font-medium">{Number(request.amount).toLocaleString('tr-TR')} TL</p>
+                              </div>
+                              <div>
+                                <span className="text-muted-foreground">Talep Tarihi:</span>
+                                <p className="font-medium">
+                                  {request.createdAt && format(new Date(request.createdAt), "d MMM yyyy HH:mm", { locale: tr })}
+                                </p>
+                              </div>
+                            </div>
+
+                            {request.notes && (
+                              <div className="mt-3 p-2 bg-muted/50 rounded text-sm">
+                                <span className="text-muted-foreground">Kullanıcı Notu: </span>
+                                {request.notes}
+                              </div>
+                            )}
+
+                            {request.adminNotes && (
+                              <div className="mt-2 p-2 bg-blue-50 dark:bg-blue-950 rounded text-sm">
+                                <span className="text-muted-foreground">Admin Notu: </span>
+                                {request.adminNotes}
+                              </div>
+                            )}
+
+                            {request.processedAt && (
+                              <p className="text-xs text-muted-foreground mt-2">
+                                İşlem Tarihi: {format(new Date(request.processedAt), "d MMM yyyy HH:mm", { locale: tr })}
+                              </p>
+                            )}
+                          </div>
+
+                          {isPending && (
+                            <div className="flex flex-col gap-2">
+                              {isProcessing ? (
+                                <div className="space-y-3 w-full md:w-64">
+                                  <Textarea
+                                    placeholder="Admin notu (opsiyonel)"
+                                    value={getAdminNotes(request.id)}
+                                    onChange={(e) => setAdminNotes(request.id, e.target.value)}
+                                    className="text-sm"
+                                    data-testid="textarea-admin-notes"
+                                  />
+                                  <div className="flex gap-2">
+                                    <Button
+                                      size="sm"
+                                      onClick={() => approveRequestMutation.mutate({ id: request.id, adminNotes: getAdminNotes(request.id) })}
+                                      disabled={approveRequestMutation.isPending}
+                                      data-testid="button-confirm-approve"
+                                    >
+                                      {approveRequestMutation.isPending ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                      ) : (
+                                        <CheckCircle className="h-4 w-4 mr-1" />
+                                      )}
+                                      Onayla
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      onClick={() => rejectRequestMutation.mutate({ id: request.id, adminNotes: getAdminNotes(request.id) })}
+                                      disabled={rejectRequestMutation.isPending}
+                                      data-testid="button-confirm-reject"
+                                    >
+                                      {rejectRequestMutation.isPending ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                      ) : (
+                                        <XCircle className="h-4 w-4 mr-1" />
+                                      )}
+                                      Reddet
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setProcessingRequestId(null);
+                                        clearAdminNotes(request.id);
+                                      }}
+                                      data-testid="button-cancel-process"
+                                    >
+                                      İptal
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setProcessingRequestId(request.id)}
+                                  data-testid={`button-process-${request.id}`}
+                                >
+                                  <CreditCard className="h-4 w-4 mr-1" />
+                                  İşlem Yap
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </CardContent>
           </Card>
