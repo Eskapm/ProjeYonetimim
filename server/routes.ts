@@ -86,6 +86,49 @@ async function checkDemoLimit(user: any, limitKey: DemoLimitKey, currentCount: n
   return { allowed: true };
 }
 
+// Helper: Hakediş ödemelerini güncelle (linkedProgressPaymentId'ye bağlı gelirlerden)
+async function updateProgressPaymentFromLinkedTransactions(progressPaymentId: string) {
+  try {
+    const progressPayment = await storage.getProgressPayment(progressPaymentId);
+    if (!progressPayment) return;
+    
+    // Bu hakedişe bağlı tüm gelir işlemlerini bul
+    const allTransactions = await storage.getTransactions();
+    const linkedIncomes = allTransactions.filter(
+      t => t.linkedProgressPaymentId === progressPaymentId && t.type === "Gelir"
+    );
+    
+    // Toplam tahsil edilen tutarı hesapla
+    const totalReceived = linkedIncomes.reduce(
+      (sum, t) => sum + parseFloat(t.amount as string || "0"), 
+      0
+    );
+    
+    // Net ödeme tutarını al (hakediş toplam tutarı)
+    const netPayment = parseFloat(progressPayment.netPayment as string || "0");
+    
+    // Durumu belirle
+    let newStatus: "Bekliyor" | "Kısmi Ödendi" | "Ödendi";
+    if (totalReceived <= 0) {
+      newStatus = "Bekliyor";
+    } else if (totalReceived >= netPayment) {
+      newStatus = "Ödendi";
+    } else {
+      newStatus = "Kısmi Ödendi";
+    }
+    
+    // Hakediş güncelle
+    await storage.updateProgressPayment(progressPaymentId, {
+      receivedAmount: totalReceived.toFixed(2),
+      status: newStatus
+    });
+    
+    console.log(`Hakediş ${progressPaymentId} güncellendi: Tahsil=${totalReceived.toFixed(2)}, Durum=${newStatus}`);
+  } catch (error) {
+    console.error("Hakediş ödeme güncellemesi hatası:", error);
+  }
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup authentication routes: /api/register, /api/login, /api/logout, /api/user
   setupAuth(app);
@@ -408,6 +451,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Hakedişe bağlı gelir ise hakediş tahsilatını güncelle
+      if (validatedData.linkedProgressPaymentId && validatedData.type === "Gelir") {
+        await updateProgressPaymentFromLinkedTransactions(validatedData.linkedProgressPaymentId);
+      }
+      
       res.status(201).json(transaction);
     } catch (error: any) {
       console.error("Transaction create error:", error);
@@ -516,6 +564,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Hakedişe bağlı gelir güncellemesi - eski ve yeni hakediş için güncelle
+      if (transaction.type === "Gelir") {
+        // Eski hakediş bağlantısı varsa güncelle
+        if (currentTransaction.linkedProgressPaymentId) {
+          await updateProgressPaymentFromLinkedTransactions(currentTransaction.linkedProgressPaymentId);
+        }
+        // Yeni/değişen hakediş bağlantısı varsa güncelle
+        if (transaction.linkedProgressPaymentId && 
+            transaction.linkedProgressPaymentId !== currentTransaction.linkedProgressPaymentId) {
+          await updateProgressPaymentFromLinkedTransactions(transaction.linkedProgressPaymentId);
+        }
+      }
+      
       res.json(transaction);
     } catch (error: any) {
       console.error("Transaction update error:", error);
@@ -552,10 +613,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Hakediş bağlantısını önce sakla (silmeden önce)
+      const linkedProgressPaymentId = transaction.linkedProgressPaymentId;
+      const transactionType = transaction.type;
+      
       const success = await storage.deleteTransaction(req.params.id);
       if (!success) {
         return res.status(404).send("İşlem bulunamadı");
       }
+      
+      // Hakedişe bağlı gelir silindiyse hakediş tahsilatını güncelle
+      if (linkedProgressPaymentId && transactionType === "Gelir") {
+        await updateProgressPaymentFromLinkedTransactions(linkedProgressPaymentId);
+      }
+      
       res.sendStatus(204);
     } catch (error) {
       res.status(500).send("İşlem silinirken hata oluştu");
