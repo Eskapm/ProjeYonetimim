@@ -60,12 +60,11 @@ export default function Documents() {
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
   const [deleteDocumentId, setDeleteDocumentId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const { toast } = useToast();
   const { activeProjectId } = useProjectContext();
 
   const handleFileUpload = async (file: File): Promise<{ fileUrl: string; fileType: string } | null> => {
-    setIsUploading(true);
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -85,13 +84,22 @@ export default function Documents() {
     } catch (error) {
       toast({
         title: "Hata",
-        description: "Dosya yüklenirken bir hata oluştu",
+        description: `${file.name} yüklenirken hata oluştu`,
         variant: "destructive",
       });
       return null;
-    } finally {
-      setIsUploading(false);
     }
+  };
+
+  const handleFilesSelect = (files: FileList | null) => {
+    if (files) {
+      const newFiles = Array.from(files);
+      setSelectedFiles(prev => [...prev, ...newFiles]);
+    }
+  };
+
+  const removeFile = (index: number) => {
+    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
   };
 
   // Sync project filter with active project
@@ -131,7 +139,7 @@ export default function Documents() {
         description: "Döküman başarıyla eklendi",
       });
       setIsDialogOpen(false);
-      setSelectedFile(null);
+      setSelectedFiles([]);
       form.reset();
     },
     onError: (error: Error) => {
@@ -156,7 +164,7 @@ export default function Documents() {
       });
       setIsDialogOpen(false);
       setEditingDocument(null);
-      setSelectedFile(null);
+      setSelectedFiles([]);
       form.reset();
     },
     onError: (error: Error) => {
@@ -208,7 +216,7 @@ export default function Documents() {
 
   const handleAddDocument = () => {
     setEditingDocument(null);
-    setSelectedFile(null);
+    setSelectedFiles([]);
     form.reset({
       projectId: "",
       name: "",
@@ -222,7 +230,7 @@ export default function Documents() {
 
   const handleEditDocument = (doc: Document) => {
     setEditingDocument(doc);
-    setSelectedFile(null);
+    setSelectedFiles([]);
     form.reset({
       projectId: doc.projectId,
       name: doc.name,
@@ -237,28 +245,61 @@ export default function Documents() {
   const onSubmit = async (data: InsertDocument) => {
     if (editingDocument) {
       // Düzenleme modunda dosya değiştiyse yükle
-      if (selectedFile) {
-        const uploadResult = await handleFileUpload(selectedFile);
+      if (selectedFiles.length > 0) {
+        const uploadResult = await handleFileUpload(selectedFiles[0]);
         if (!uploadResult) return;
         data.fileUrl = uploadResult.fileUrl;
         data.fileType = uploadResult.fileType;
       }
       updateDocumentMutation.mutate({ id: editingDocument.id, data });
     } else {
-      // Yeni döküman - dosya yükle
-      if (!selectedFile) {
+      // Yeni döküman - tüm dosyaları yükle
+      if (selectedFiles.length === 0) {
         toast({
           title: "Hata",
-          description: "Lütfen bir dosya seçin",
+          description: "Lütfen en az bir dosya seçin",
           variant: "destructive",
         });
         return;
       }
-      const uploadResult = await handleFileUpload(selectedFile);
-      if (!uploadResult) return;
-      data.fileUrl = uploadResult.fileUrl;
-      data.fileType = uploadResult.fileType;
-      createDocumentMutation.mutate(data);
+      
+      setIsUploading(true);
+      let successCount = 0;
+      
+      for (const file of selectedFiles) {
+        const uploadResult = await handleFileUpload(file);
+        if (uploadResult) {
+          const docData = {
+            ...data,
+            name: data.name || file.name.replace(/\.[^/.]+$/, ""),
+            fileUrl: uploadResult.fileUrl,
+            fileType: uploadResult.fileType,
+          };
+          try {
+            await apiRequest("POST", "/api/documents", docData);
+            successCount++;
+          } catch (error) {
+            toast({
+              title: "Hata",
+              description: `${file.name} kaydedilemedi`,
+              variant: "destructive",
+            });
+          }
+        }
+      }
+      
+      setIsUploading(false);
+      
+      if (successCount > 0) {
+        queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
+        toast({
+          title: "Başarılı",
+          description: `${successCount} döküman başarıyla eklendi`,
+        });
+        setIsDialogOpen(false);
+        setSelectedFiles([]);
+        form.reset();
+      }
     }
   };
 
@@ -558,27 +599,40 @@ export default function Documents() {
                   <FormLabel>Dosya {!editingDocument && "*"}</FormLabel>
                   <FormControl>
                     <div className="flex items-center gap-2">
-                      <Input
-                        type="file"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            setSelectedFile(file);
-                          }
-                        }}
-                        data-testid="input-doc-file"
-                        className="cursor-pointer"
-                      />
+                      <label className="flex items-center gap-2 px-4 py-2 border rounded-md cursor-pointer hover-elevate">
+                        <Upload className="h-4 w-4" />
+                        <span>Dosya Seç</span>
+                        <input
+                          type="file"
+                          multiple={!editingDocument}
+                          onChange={(e) => handleFilesSelect(e.target.files)}
+                          className="hidden"
+                          data-testid="input-doc-file"
+                        />
+                      </label>
                       {isUploading && <Loader2 className="h-4 w-4 animate-spin" />}
                     </div>
                   </FormControl>
-                  {selectedFile && (
-                    <p className="text-sm text-muted-foreground">
-                      Seçilen: {selectedFile.name}
-                    </p>
+                  {selectedFiles.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      {selectedFiles.map((file, index) => (
+                        <div key={index} className="flex items-center justify-between text-sm bg-muted/50 px-2 py-1 rounded">
+                          <span className="truncate">{file.name}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={() => removeFile(index)}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                  {editingDocument && !selectedFile && (
-                    <p className="text-sm text-muted-foreground">
+                  {editingDocument && selectedFiles.length === 0 && (
+                    <p className="text-sm text-muted-foreground mt-1">
                       Mevcut dosya: {editingDocument.fileUrl.split('/').pop()}
                     </p>
                   )}
