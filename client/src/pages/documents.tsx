@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Search, Edit, Trash2, FileIcon, Loader2, Download, ExternalLink } from "lucide-react";
+import { Plus, Search, Edit, Trash2, FileIcon, Loader2, Download, ExternalLink, Upload } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -59,8 +59,40 @@ export default function Documents() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
   const [deleteDocumentId, setDeleteDocumentId] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const { toast } = useToast();
   const { activeProjectId } = useProjectContext();
+
+  const handleFileUpload = async (file: File): Promise<{ fileUrl: string; fileType: string } | null> => {
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      
+      if (!response.ok) {
+        throw new Error("Dosya yüklenemedi");
+      }
+      
+      const data = await response.json();
+      return { fileUrl: data.fileUrl, fileType: data.fileType };
+    } catch (error) {
+      toast({
+        title: "Hata",
+        description: "Dosya yüklenirken bir hata oluştu",
+        variant: "destructive",
+      });
+      return null;
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   // Sync project filter with active project
   useEffect(() => {
@@ -99,6 +131,7 @@ export default function Documents() {
         description: "Döküman başarıyla eklendi",
       });
       setIsDialogOpen(false);
+      setSelectedFile(null);
       form.reset();
     },
     onError: (error: Error) => {
@@ -123,6 +156,7 @@ export default function Documents() {
       });
       setIsDialogOpen(false);
       setEditingDocument(null);
+      setSelectedFile(null);
       form.reset();
     },
     onError: (error: Error) => {
@@ -174,6 +208,7 @@ export default function Documents() {
 
   const handleAddDocument = () => {
     setEditingDocument(null);
+    setSelectedFile(null);
     form.reset({
       projectId: "",
       name: "",
@@ -187,6 +222,7 @@ export default function Documents() {
 
   const handleEditDocument = (doc: Document) => {
     setEditingDocument(doc);
+    setSelectedFile(null);
     form.reset({
       projectId: doc.projectId,
       name: doc.name,
@@ -198,10 +234,30 @@ export default function Documents() {
     setIsDialogOpen(true);
   };
 
-  const onSubmit = (data: InsertDocument) => {
+  const onSubmit = async (data: InsertDocument) => {
     if (editingDocument) {
+      // Düzenleme modunda dosya değiştiyse yükle
+      if (selectedFile) {
+        const uploadResult = await handleFileUpload(selectedFile);
+        if (!uploadResult) return;
+        data.fileUrl = uploadResult.fileUrl;
+        data.fileType = uploadResult.fileType;
+      }
       updateDocumentMutation.mutate({ id: editingDocument.id, data });
     } else {
+      // Yeni döküman - dosya yükle
+      if (!selectedFile) {
+        toast({
+          title: "Hata",
+          description: "Lütfen bir dosya seçin",
+          variant: "destructive",
+        });
+        return;
+      }
+      const uploadResult = await handleFileUpload(selectedFile);
+      if (!uploadResult) return;
+      data.fileUrl = uploadResult.fileUrl;
+      data.fileType = uploadResult.fileType;
       createDocumentMutation.mutate(data);
     }
   };
@@ -498,29 +554,41 @@ export default function Documents() {
                   )}
                 />
 
-                <FormField
-                  control={form.control}
-                  name="fileUrl"
-                  render={({ field }) => (
-                    <FormItem className="md:col-span-2">
-                      <FormLabel>Dosya URL *</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          placeholder="https://..."
-                          data-testid="input-doc-url"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
+                <FormItem className="md:col-span-2">
+                  <FormLabel>Dosya {!editingDocument && "*"}</FormLabel>
+                  <FormControl>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="file"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            setSelectedFile(file);
+                          }
+                        }}
+                        data-testid="input-doc-file"
+                        className="cursor-pointer"
+                      />
+                      {isUploading && <Loader2 className="h-4 w-4 animate-spin" />}
+                    </div>
+                  </FormControl>
+                  {selectedFile && (
+                    <p className="text-sm text-muted-foreground">
+                      Seçilen: {selectedFile.name}
+                    </p>
                   )}
-                />
+                  {editingDocument && !selectedFile && (
+                    <p className="text-sm text-muted-foreground">
+                      Mevcut dosya: {editingDocument.fileUrl.split('/').pop()}
+                    </p>
+                  )}
+                </FormItem>
 
                 <FormField
                   control={form.control}
                   name="fileType"
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className="hidden">
                       <FormLabel>Dosya Türü</FormLabel>
                       <FormControl>
                         <Input

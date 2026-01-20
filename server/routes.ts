@@ -1,10 +1,35 @@
 import type { Express, Request, Response, NextFunction } from "express";
+import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
 import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema } from "@shared/schema";
 import { ZodError } from "zod";
 import { DEMO_LIMITS, getDemoLimitMessage, type DemoLimitKey } from "@shared/demoLimits";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+const uploadDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const fileStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const ext = path.extname(file.originalname);
+    cb(null, uniqueSuffix + ext);
+  },
+});
+
+const upload = multer({
+  storage: fileStorage,
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
 
 // Authentication middleware - Giriş yapmayan kullanıcıları engeller
 function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -132,6 +157,27 @@ async function updateProgressPaymentFromLinkedTransactions(progressPaymentId: st
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup authentication routes: /api/register, /api/login, /api/logout, /api/user
   setupAuth(app);
+
+  // Serve uploaded files statically
+  app.use("/uploads", express.static(uploadDir));
+
+  // File upload endpoint
+  app.post("/api/upload", requireAuth, upload.single("file"), (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "Dosya yüklenmedi" });
+      }
+      const fileUrl = `/uploads/${req.file.filename}`;
+      res.json({
+        fileUrl,
+        fileName: req.file.originalname,
+        fileType: req.file.mimetype,
+        fileSize: req.file.size,
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Dosya yüklenirken hata oluştu" });
+    }
+  });
 
   // Project routes - Sadece aboneler ve adminler erişebilir
   app.get("/api/projects", requireSubscriber, async (req, res) => {
