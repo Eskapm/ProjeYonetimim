@@ -2328,6 +2328,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).send("Üye bulunamadı");
       }
       
+      // Hedef üyenin aynı organizasyonda olup olmadığını kontrol et
+      if (targetMember.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu üye sizin organizasyonunuzda değil");
+      }
+      
       // Owner rolünü sadece owner değiştirebilir
       if (targetMember.role === "owner" && membership.role !== "owner") {
         return res.status(403).send("Owner rolünü değiştirmek için yetkiniz yok");
@@ -2358,6 +2363,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const targetMember = await storage.getOrganizationMember(req.params.memberId);
       if (!targetMember) {
         return res.status(404).send("Üye bulunamadı");
+      }
+      
+      // Hedef üyenin aynı organizasyonda olup olmadığını kontrol et
+      if (targetMember.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu üye sizin organizasyonunuzda değil");
       }
       
       // Owner kendini çıkaramaz
@@ -2503,6 +2513,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       if (new Date(invitation.expiresAt) < new Date()) {
         return res.status(400).send("Davet süresi dolmuş");
+      }
+      
+      // E-posta eşleşme kontrolü - davet edilen e-posta ile giriş yapan kullanıcının e-postası eşleşmeli
+      if (invitation.email.toLowerCase() !== (user.email || "").toLowerCase()) {
+        return res.status(403).send("Bu davet sizin e-posta adresinize gönderilmemiş. Davet edilen e-posta adresi ile giriş yapın.");
       }
       
       // Kullanıcı zaten bir organizasyona üyeyse

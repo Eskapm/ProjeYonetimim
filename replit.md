@@ -132,7 +132,28 @@ Preferred communication style: Simple, everyday language.
 *   **Limit Kontrolü**: Tüm POST endpoint'lerinde demo kullanıcıları için otomatik limit kontrolü. Limit aşıldığında kullanıcıya abonelik yükseltme yönlendirmesi yapılır.
 *   **Frontend Bileşeni**: `client/src/components/demo-limit-alert.tsx` - Limit uyarısı ve yükseltme butonu.
 
+### Çoklu Kullanıcı ve Organizasyon Yönetimi (Multi-User Organization Management)
+
+*   **Organizasyon (Firma) Tablosu**: `organizations` tablosu ile firma yönetimi. Firma adı, plan tipi (pro/enterprise), maksimum kullanıcı sayısı, owner.
+*   **Organizasyon Üyeleri**: `organization_members` tablosu ile üyelik yönetimi. Her üyeye 5 önceden tanımlı rolden biri atanır.
+*   **Önceden Tanımlı Roller**:
+    - Firma Yöneticisi (owner): Tüm yetkiler
+    - Proje Müdürü (project_manager): Proje yönetimi, sözleşmeler, hakediş
+    - Şantiye Şefi (site_supervisor): Şantiye günlüğü, puantaj, görevler
+    - Muhasebeci (accountant): Mali işlemler, faturalar, ödemeler
+    - Saha Personeli (field_staff): Sadece şantiye ve puantaj giriş yetkisi
+*   **Rol İzin Matrisi**: `shared/schema.ts` içinde `defaultRolePermissions` objesi. 14 modül için view/create/edit/delete izinleri tanımlı.
+*   **Davet Sistemi**: `invitations` tablosu ile e-posta bazlı davet. Token ile 7 gün geçerli. Resend ile davet e-postası gönderimi.
+*   **Takım Yönetimi Sayfası** (/takim): Üye listesi, rol değiştirme, üye çıkarma, davet gönderme.
+*   **Enterprise Talepleri**: Kurumsal plan için iletişim talep sistemi. Admin panelinde Enterprise sekmesi ile takip.
+*   **Güvenlik Kontrolleri**: E-posta eşleşme kontrolü, organizasyon sınır kontrolü, owner koruma.
+
 ## TODO / Future Enhancements
+
+### Organizasyon Bazlı Veri İzolasyonu
+- Şu an rol tabanlı yetkilendirme aktif, ancak organizasyon bazlı veri filtreleme henüz uygulanmadı
+- Gelecekte tüm modüllere (projeler, işlemler, faturalar vb.) organizationId eklenebilir
+- Bu sayede farklı organizasyonların verileri birbirinden tamamen izole edilebilir
 
 ### Şifre Sıfırlama (Password Reset) - E-posta Entegrasyonu
 - Şu an "Şifremi Unuttum" linki sadece admin iletişim bilgilerini gösteriyor
