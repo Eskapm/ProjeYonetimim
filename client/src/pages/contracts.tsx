@@ -266,7 +266,7 @@ export default function Contracts() {
   const handleAddContract = useCallback((preselectedProjectId?: string) => {
     setEditingContract(null);
     form.reset({
-      projectId: preselectedProjectId || "",
+      projectId: preselectedProjectId || activeProjectId || "",
       partyType: "Müşteri",
       relatedPartyId: "",
       title: "",

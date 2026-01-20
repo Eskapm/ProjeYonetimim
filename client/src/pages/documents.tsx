@@ -218,7 +218,7 @@ export default function Documents() {
     setEditingDocument(null);
     setSelectedFiles([]);
     form.reset({
-      projectId: "",
+      projectId: activeProjectId || "",
       name: "",
       category: "Diğer",
       fileUrl: "",

@@ -80,16 +80,18 @@ export function AppSidebar() {
   return (
     <Sidebar>
       <SidebarHeader className="p-6 border-b border-sidebar-border bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <img 
-            src={logoUrl} 
-            alt="ESKA Logo" 
-            className="h-16 w-auto object-contain"
-          />
-          <div className="text-center">
-            <p className="text-xs font-medium text-sidebar-foreground leading-tight">İnşaat Proje Yönetim Sistemi</p>
+        <Link href="/">
+          <div className="flex flex-col items-center gap-3 cursor-pointer hover:opacity-80 transition-opacity">
+            <img 
+              src={logoUrl} 
+              alt="ESKA Logo" 
+              className="h-16 w-auto object-contain"
+            />
+            <div className="text-center">
+              <p className="text-xs font-medium text-sidebar-foreground leading-tight">İnşaat Proje Yönetim Sistemi</p>
+            </div>
           </div>
-        </div>
+        </Link>
       </SidebarHeader>
       <SidebarContent>
         {userRole === "demo" && (

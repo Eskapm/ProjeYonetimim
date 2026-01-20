@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useProjectContext } from "@/hooks/use-project-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -59,6 +60,7 @@ export default function PaymentPlans() {
   const [editingPlan, setEditingPlan] = useState<PaymentPlan | null>(null);
   const [deletePlanId, setDeletePlanId] = useState<string | null>(null);
   const { toast } = useToast();
+  const { activeProjectId } = useProjectContext();
 
   const { data: paymentPlans = [], isLoading: isLoadingPlans } = useQuery<PaymentPlan[]>({
     queryKey: ["/api/payment-plans"],
@@ -172,7 +174,7 @@ export default function PaymentPlans() {
   const handleAddPlan = () => {
     setEditingPlan(null);
     form.reset({
-      projectId: "",
+      projectId: activeProjectId || "",
       contractId: "",
       title: "",
       type: "Gelir",
