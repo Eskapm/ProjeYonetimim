@@ -329,6 +329,39 @@ export default function TeamPage() {
         )}
       </div>
 
+      <Card className="bg-primary/5 border-primary/20">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Building2 className="h-5 w-5" />
+            Firma Bilgileri
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 md:grid-cols-4">
+            <div>
+              <p className="text-sm text-muted-foreground">Firma Adı</p>
+              <p className="font-semibold text-lg">{orgData.organization.name}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Plan</p>
+              <Badge variant="default" className="mt-1">
+                {orgData.organization.plan === "pro" ? "Pro" : orgData.organization.plan === "enterprise" ? "Enterprise" : orgData.organization.plan}
+              </Badge>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Kullanıcı Limiti</p>
+              <p className="font-semibold">{orgData.organization.maxUsers === -1 ? "Sınırsız" : `${members.length} / ${orgData.organization.maxUsers}`}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Oluşturulma</p>
+              <p className="font-semibold">
+                {orgData.organization.createdAt ? format(new Date(orgData.organization.createdAt), "d MMM yyyy", { locale: tr }) : "-"}
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-6 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
@@ -523,21 +556,71 @@ export default function TeamPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Shield className="h-5 w-5" />
-            Rol İzinleri
+            Rol Yetkileri ve Görev Dağılımı
           </CardTitle>
-          <CardDescription>Her rolün sahip olduğu yetkiler</CardDescription>
+          <CardDescription>Her rolün erişebileceği modüller ve yapabileceği işlemler</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-6">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {Object.entries(roleDisplayNames).map(([key, name]) => (
-              <div key={key} className="border rounded-lg p-4 space-y-2">
+              <div key={key} className="border rounded-lg p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   {key === "owner" && <Crown className="h-4 w-4 text-yellow-500" />}
-                  <h4 className="font-medium">{name}</h4>
+                  <h4 className="font-semibold">{name}</h4>
                 </div>
                 <p className="text-sm text-muted-foreground">{roleDescriptions[key]}</p>
+                <div className="text-xs space-y-1">
+                  {key === "owner" && (
+                    <ul className="list-disc list-inside text-muted-foreground">
+                      <li>Tüm modüllere tam erişim</li>
+                      <li>Takım yönetimi</li>
+                      <li>Firma ayarları</li>
+                    </ul>
+                  )}
+                  {key === "project_manager" && (
+                    <ul className="list-disc list-inside text-muted-foreground">
+                      <li>Projeler, Sözleşmeler</li>
+                      <li>Hakediş, Bütçe</li>
+                      <li>Müşteriler, Taşeronlar</li>
+                    </ul>
+                  )}
+                  {key === "site_supervisor" && (
+                    <ul className="list-disc list-inside text-muted-foreground">
+                      <li>Şantiye Günlüğü</li>
+                      <li>Puantaj Kayıtları</li>
+                      <li>Görevler</li>
+                    </ul>
+                  )}
+                  {key === "accountant" && (
+                    <ul className="list-disc list-inside text-muted-foreground">
+                      <li>Gelir/Gider İşlemleri</li>
+                      <li>Faturalar</li>
+                      <li>Ödeme Planları</li>
+                    </ul>
+                  )}
+                  {key === "field_staff" && (
+                    <ul className="list-disc list-inside text-muted-foreground">
+                      <li>Şantiye Günlüğü (sadece giriş)</li>
+                      <li>Puantaj (sadece giriş)</li>
+                    </ul>
+                  )}
+                </div>
               </div>
             ))}
+          </div>
+
+          <div className="border-t pt-4">
+            <h4 className="font-medium mb-2 flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-blue-500" />
+              Davet Akışı Nasıl Çalışır?
+            </h4>
+            <ol className="text-sm text-muted-foreground space-y-1 list-decimal list-inside">
+              <li><strong>"Üye Davet Et"</strong> butonuna tıklayın, e-posta ve rol seçin</li>
+              <li>Davet edilen kişiye e-posta gönderilir</li>
+              <li>Kişi e-postadaki linke tıklar ve <strong>Kayıt Ol</strong> sayfasında hesap oluşturur</li>
+              <li>Kayıt sırasında kendi <strong>kullanıcı adı</strong> ve <strong>şifresini</strong> belirler</li>
+              <li>Kayıt sonrası daveti otomatik kabul eder ve firmaya katılır</li>
+            </ol>
           </div>
         </CardContent>
       </Card>
