@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Check, X, Star, Zap, Building2, Clock, AlertCircle, CreditCard, Building, Copy, Loader2 } from "lucide-react";
+import { Check, X, Star, Zap, Building2, Clock, AlertCircle, CreditCard, Building, Copy, Loader2, CheckCircle } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -76,6 +76,7 @@ export default function Pricing() {
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [selectedPeriod, setSelectedPeriod] = useState<"monthly" | "yearly">("monthly");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isEnterpriseDialogOpen, setIsEnterpriseDialogOpen] = useState(false);
   const [notes, setNotes] = useState("");
 
   const { data: subscriptionRequests = [] } = useQuery<SubscriptionRequest[]>({
@@ -143,10 +144,7 @@ export default function Pricing() {
     }
 
     if (plan === "enterprise") {
-      toast({
-        title: "Enterprise Plan",
-        description: "Enterprise plan için lütfen bizimle iletişime geçin: info@eskayapi.com",
-      });
+      setIsEnterpriseDialogOpen(true);
       return;
     }
 
@@ -710,6 +708,53 @@ export default function Pricing() {
                 <CreditCard className="h-4 w-4 mr-2" />
               )}
               Talep Oluştur
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isEnterpriseDialogOpen} onOpenChange={setIsEnterpriseDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-xl">
+              <Building2 className="h-6 w-6 text-purple-600" />
+              Enterprise Plan
+            </DialogTitle>
+            <DialogDescription>
+              Kurumsal çözümler için özel teklif
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="py-6">
+            <div className="bg-gradient-to-br from-purple-50 to-blue-50 dark:from-purple-950/30 dark:to-blue-950/30 rounded-lg p-6 text-center space-y-4">
+              <div className="w-16 h-16 bg-purple-100 dark:bg-purple-900/50 rounded-full flex items-center justify-center mx-auto">
+                <CheckCircle className="h-8 w-8 text-purple-600" />
+              </div>
+              
+              <div className="space-y-2">
+                <h3 className="text-lg font-semibold text-foreground">
+                  Talebiniz Alındı
+                </h3>
+                <p className="text-muted-foreground leading-relaxed">
+                  Enterprise plan talebiniz için teşekkür ederiz. Uzman ekibimiz en kısa sürede sizinle iletişime geçerek firmanıza özel çözümler sunacaktır.
+                </p>
+              </div>
+              
+              <div className="pt-4 border-t border-border/50">
+                <p className="text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">Beklenen Yanıt Süresi:</span> 1-2 iş günü
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button 
+              onClick={() => setIsEnterpriseDialogOpen(false)}
+              className="w-full sm:w-auto"
+              data-testid="button-close-enterprise-dialog"
+            >
+              Tamam
             </Button>
           </DialogFooter>
         </DialogContent>
