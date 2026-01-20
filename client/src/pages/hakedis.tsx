@@ -1252,6 +1252,7 @@ export default function Hakedis() {
                               }
                             } else {
                               form.setValue("contractorFeeRate", "0");
+                              form.setValue("advanceDeductionRate", "0");
                             }
                           }} 
                           value={field.value || "none"}
@@ -1861,11 +1862,28 @@ export default function Hakedis() {
               {/* Transaction Selection - Only for non-unit-price contracts */}
               {!isUnitPriceContract && projectTransactions.length > 0 && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="text-sm font-medium">Gelir & Gider Kalemleri Seçimi</label>
-                    <Badge variant="secondary">
-                      {selectedTransactionIds.length} / {projectTransactions.length} seçildi
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          if (selectedTransactionIds.length === projectTransactions.length) {
+                            setSelectedTransactionIds([]);
+                          } else {
+                            setSelectedTransactionIds(projectTransactions.map(t => t.id));
+                          }
+                        }}
+                        data-testid="button-select-all-transactions"
+                      >
+                        {selectedTransactionIds.length === projectTransactions.length ? "Tümünü Kaldır" : "Tümünü Seç"}
+                      </Button>
+                      <Badge variant="secondary">
+                        {selectedTransactionIds.length} / {projectTransactions.length} seçildi
+                      </Badge>
+                    </div>
                   </div>
                   <p className="text-xs text-muted-foreground bg-muted/30 p-3 rounded-lg">
                     <span className="font-semibold text-green-600">Gelirler</span> tahsil edilen tutara,{" "}
