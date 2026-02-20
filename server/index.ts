@@ -1,6 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { storage } from "./storage";
 
 const app = express();
 
@@ -49,6 +50,29 @@ app.use((req, res, next) => {
 
 (async () => {
   const server = await registerRoutes(app);
+
+  // Startup: admin hesabının kilidini kaldır ve şifresini sıfırla
+  try {
+    const adminUser = await storage.getUserByUsername("admin");
+    if (adminUser) {
+      if (adminUser.failedAttempts || adminUser.lockedUntil) {
+        await storage.updateUserLockout(adminUser.id, 0, null);
+        log("Admin hesap kilidi kaldırıldı");
+      }
+      // Şifreyi sıfırla
+      const { scrypt, randomBytes } = await import("crypto");
+      const { promisify } = await import("util");
+      const scryptAsync = promisify(scrypt);
+      const newPassword = "Ada201016.";
+      const salt = randomBytes(16).toString("hex");
+      const buf = (await scryptAsync(newPassword, salt, 64)) as Buffer;
+      const hashedPassword = `${buf.toString("hex")}.${salt}`;
+      await storage.updateUser(adminUser.id, { password: hashedPassword });
+      log("Admin şifresi sıfırlandı");
+    }
+  } catch (e) {
+    console.error("Admin reset error:", e);
+  }
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
