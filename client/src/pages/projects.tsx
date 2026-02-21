@@ -69,13 +69,29 @@ export default function Projects() {
   const [newContractAdvanceRate, setNewContractAdvanceRate] = useState("");
   const [newContractAdvanceDeductionRate, setNewContractAdvanceDeductionRate] = useState("");
   const [newContractRetentionRate, setNewContractRetentionRate] = useState("");
-  const [newContractStartDate, setNewContractStartDate] = useState("");
-  const [newContractEndDate, setNewContractEndDate] = useState("");
+  const [contractFiles, setContractFiles] = useState<File[]>([]);
 
   const [customerSectionOpen, setCustomerSectionOpen] = useState(false);
   const [contractSectionOpen, setContractSectionOpen] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  const handleContractFileUpload = async (file: File): Promise<{ fileUrl: string; fileType: string; fileSize: number } | null> => {
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Dosya yüklenemedi");
+      const data = await response.json();
+      return { fileUrl: data.fileUrl, fileType: data.fileType, fileSize: data.fileSize };
+    } catch {
+      return null;
+    }
+  };
 
   const { data: projects = [], isLoading, error } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
@@ -169,8 +185,7 @@ export default function Projects() {
     setNewContractAdvanceRate("");
     setNewContractAdvanceDeductionRate("");
     setNewContractRetentionRate("");
-    setNewContractStartDate("");
-    setNewContractEndDate("");
+    setContractFiles([]);
     setCustomerSectionOpen(false);
     setContractSectionOpen(false);
   };
@@ -272,8 +287,8 @@ export default function Projects() {
             contractNumber: newContractNumber || null,
             contractType: newContractType || null,
             totalAmount: newContractAmount || "0",
-            startDate: newContractStartDate || null,
-            endDate: newContractEndDate || null,
+            startDate: cleanedData.startDate || null,
+            endDate: cleanedData.endDate || null,
             advancePaymentRate: newContractAdvanceRate || "0",
             advanceDeductionRate: newContractAdvanceDeductionRate || "0",
             retentionRate: newContractRetentionRate || "0",
@@ -287,6 +302,24 @@ export default function Projects() {
           await apiRequest("PATCH", `/api/projects/${newProject.id}`, {
             contractId: contractId,
           });
+
+          if (contractFiles.length > 0) {
+            for (const file of contractFiles) {
+              const uploadResult = await handleContractFileUpload(file);
+              if (uploadResult) {
+                await apiRequest("POST", "/api/documents", {
+                  projectId: newProject.id,
+                  name: `Sözleşme - ${newContractTitle} - ${file.name}`,
+                  category: "Sözleşme",
+                  fileUrl: uploadResult.fileUrl,
+                  fileType: uploadResult.fileType,
+                  fileSize: uploadResult.fileSize,
+                  description: `${newContractTitle} sözleşmesine ait döküman`,
+                });
+              }
+            }
+            queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
+          }
         } catch (contractError: any) {
           toast({
             title: "Uyarı",
@@ -926,23 +959,43 @@ export default function Projects() {
                             data-testid="input-new-contract-retention-rate"
                           />
                         </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Başlangıç Tarihi</Label>
-                          <Input
-                            value={newContractStartDate}
-                            onChange={(e) => setNewContractStartDate(e.target.value)}
-                            type="date"
-                            data-testid="input-new-contract-start-date"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Bitiş Tarihi</Label>
-                          <Input
-                            value={newContractEndDate}
-                            onChange={(e) => setNewContractEndDate(e.target.value)}
-                            type="date"
-                            data-testid="input-new-contract-end-date"
-                          />
+                        <div className="md:col-span-2 space-y-1.5">
+                          <Label className="text-sm">Sözleşme Dökümanı (PDF, Tarama vb.)</Label>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type="file"
+                              multiple
+                              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
+                              onChange={(e) => {
+                                if (e.target.files) {
+                                  setContractFiles(prev => [...prev, ...Array.from(e.target.files!)]);
+                                }
+                              }}
+                              data-testid="input-new-contract-file"
+                            />
+                          </div>
+                          {contractFiles.length > 0 && (
+                            <div className="space-y-1 mt-2">
+                              {contractFiles.map((file, i) => (
+                                <div key={i} className="flex items-center justify-between text-xs bg-muted/50 rounded px-2 py-1">
+                                  <span className="truncate">{file.name}</span>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-5 w-5 shrink-0"
+                                    onClick={() => setContractFiles(prev => prev.filter((_, idx) => idx !== i))}
+                                    data-testid={`button-remove-contract-file-${i}`}
+                                  >
+                                    <span className="text-destructive text-xs">X</span>
+                                  </Button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <p className="text-xs text-muted-foreground">
+                            Sözleşme başlangıç/bitiş tarihleri proje tarihlerinden otomatik alınır. Yüklenen dosyalar Dökümanlar modülünde de görünür.
+                          </p>
                         </div>
                       </div>
                     )}

@@ -40,7 +40,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Plus, Search, Edit, Trash2, FileText, Loader2, X } from "lucide-react";
+import { Plus, Search, Edit, Trash2, FileText, Loader2, X, Upload } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -86,11 +86,33 @@ export default function Contracts() {
   const { toast } = useToast();
   const { activeProjectId } = useProjectContext();
 
-  // Birim Fiyatlı sözleşme için state'ler
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [isInvoiced, setIsInvoiced] = useState(false);
   const [vatRate, setVatRate] = useState<number>(20);
   const [isSaving, setIsSaving] = useState(false);
+  const [contractDocFiles, setContractDocFiles] = useState<File[]>([]);
+
+  const handleContractDocUpload = async (file: File): Promise<{ fileUrl: string; fileType: string; fileSize: number } | null> => {
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Dosya yüklenemedi");
+      const data = await response.json();
+      return { fileUrl: data.fileUrl, fileType: data.fileType, fileSize: data.fileSize };
+    } catch {
+      toast({
+        title: "Hata",
+        description: `${file.name} yüklenirken hata oluştu`,
+        variant: "destructive",
+      });
+      return null;
+    }
+  };
 
   // Sync project filter with active project
   useEffect(() => {
@@ -289,6 +311,7 @@ export default function Contracts() {
     setLineItems([]);
     setIsInvoiced(false);
     setVatRate(20);
+    setContractDocFiles([]);
     setIsDialogOpen(true);
   }, [form]);
 
@@ -360,6 +383,7 @@ export default function Contracts() {
       setVatRate(20);
     }
     
+    setContractDocFiles([]);
     setIsDialogOpen(true);
   };
 
@@ -491,6 +515,24 @@ export default function Contracts() {
         }
       }
       
+      if (contractDocFiles.length > 0 && contract) {
+        for (const file of contractDocFiles) {
+          const uploadResult = await handleContractDocUpload(file);
+          if (uploadResult) {
+            await apiRequest("POST", "/api/documents", {
+              projectId: contract.projectId,
+              name: `Sözleşme - ${contract.title || data.title} - ${file.name}`,
+              category: "Sözleşme",
+              fileUrl: uploadResult.fileUrl,
+              fileType: uploadResult.fileType,
+              fileSize: uploadResult.fileSize,
+              description: `${contract.title || data.title} sözleşmesine ait döküman`,
+            });
+          }
+        }
+        queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
+      }
+
       queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
       toast({
         title: "Başarılı",
@@ -500,6 +542,7 @@ export default function Contracts() {
       setEditingContract(null);
       form.reset();
       setLineItems([]);
+      setContractDocFiles([]);
     } catch (error: any) {
       toast({
         title: "Hata",
@@ -726,10 +769,17 @@ export default function Contracts() {
                       <FormLabel>Proje *</FormLabel>
                       <Select onValueChange={(value) => {
                         field.onChange(value);
-                        // Proje seçildiğinde ve partyType "Müşteri" ise, projenin müşterisini otomatik seç
                         const selectedProject = projects.find(p => p.id === value);
                         if (selectedProject?.customerId && form.getValues("partyType") === "Müşteri") {
                           form.setValue("relatedPartyId", selectedProject.customerId);
+                        }
+                        if (selectedProject) {
+                          if (selectedProject.startDate && !form.getValues("startDate")) {
+                            form.setValue("startDate", selectedProject.startDate);
+                          }
+                          if (selectedProject.endDate && !form.getValues("endDate")) {
+                            form.setValue("endDate", selectedProject.endDate);
+                          }
                         }
                       }} value={field.value}>
                         <FormControl>
@@ -1367,6 +1417,46 @@ export default function Contracts() {
                     </FormItem>
                   )}
                 />
+
+                <div className="md:col-span-2 space-y-2">
+                  <Label className="text-sm font-medium flex items-center gap-1.5">
+                    <Upload className="h-4 w-4" />
+                    Sözleşme Dökümanı
+                  </Label>
+                  <Input
+                    type="file"
+                    multiple
+                    accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
+                    onChange={(e) => {
+                      if (e.target.files) {
+                        setContractDocFiles(prev => [...prev, ...Array.from(e.target.files!)]);
+                      }
+                    }}
+                    data-testid="input-contract-doc-file"
+                  />
+                  {contractDocFiles.length > 0 && (
+                    <div className="space-y-1">
+                      {contractDocFiles.map((file, i) => (
+                        <div key={i} className="flex items-center justify-between text-xs bg-muted/50 rounded px-2 py-1">
+                          <span className="truncate">{file.name}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-5 w-5 shrink-0"
+                            onClick={() => setContractDocFiles(prev => prev.filter((_, idx) => idx !== i))}
+                            data-testid={`button-remove-contract-doc-${i}`}
+                          >
+                            <X className="h-3 w-3 text-destructive" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Yüklenen dosyalar otomatik olarak Dökümanlar modülüne eklenir.
+                  </p>
+                </div>
               </div>
 
               <DialogFooter>
