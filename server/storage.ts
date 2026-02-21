@@ -46,6 +46,8 @@ import {
   type InsertOrganizationMember,
   type Invitation,
   type InsertInvitation,
+  type CustomType,
+  type InsertCustomType,
   users,
   projects,
   customers,
@@ -69,6 +71,7 @@ import {
   organizations,
   organizationMembers,
   invitations,
+  customTypes,
 } from "@shared/schema";
 import session, { type Store } from "express-session";
 import createMemoryStore from "memorystore";
@@ -251,6 +254,10 @@ export interface IStorage {
   updateInvitation(id: string, invitation: Partial<InsertInvitation>): Promise<Invitation | undefined>;
   deleteInvitation(id: string): Promise<boolean>;
   countPendingInvitations(organizationId: string): Promise<number>;
+
+  getCustomTypes(): Promise<CustomType[]>;
+  getCustomTypesByCategory(category: string): Promise<CustomType[]>;
+  createCustomType(data: InsertCustomType): Promise<CustomType>;
 
   sessionStore: Store;
 }
@@ -943,6 +950,19 @@ export class DatabaseStorage implements IStorage {
     const pending = await db.select().from(invitations)
       .where(and(eq(invitations.organizationId, organizationId), eq(invitations.status, "pending")));
     return pending.length;
+  }
+
+  async getCustomTypes(): Promise<CustomType[]> {
+    return await db.select().from(customTypes);
+  }
+
+  async getCustomTypesByCategory(category: string): Promise<CustomType[]> {
+    return await db.select().from(customTypes).where(eq(customTypes.category, category));
+  }
+
+  async createCustomType(data: InsertCustomType): Promise<CustomType> {
+    const [customType] = await db.insert(customTypes).values(data).returning();
+    return customType;
   }
 }
 

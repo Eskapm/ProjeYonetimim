@@ -938,6 +938,21 @@ export const defaultRolePermissions: Record<string, Record<ModuleName, ModulePer
   },
 };
 
+export const customTypes = pgTable("custom_types", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  category: text("category").notNull(),
+  value: text("value").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCustomTypeSchema = createInsertSchema(customTypes).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertCustomType = z.infer<typeof insertCustomTypeSchema>;
+export type CustomType = typeof customTypes.$inferSelect;
+
 // Rol Türkçe isimleri
 export const roleDisplayNames: Record<string, string> = {
   owner: "Firma Yöneticisi",

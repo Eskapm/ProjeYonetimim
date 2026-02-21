@@ -3,7 +3,7 @@ import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertProjectSchema, insertCustomerSchema, insertCustomerBaseSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions } from "@shared/schema";
+import { insertProjectSchema, insertCustomerSchema, insertCustomerBaseSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions, insertCustomTypeSchema } from "@shared/schema";
 import { ZodError } from "zod";
 import { sendInvitationEmail } from "./email";
 import { nanoid } from "nanoid";
@@ -1643,6 +1643,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.sendStatus(204);
     } catch (error) {
       res.status(500).send("İş kalemleri silinirken hata oluştu");
+    }
+  });
+
+  // Custom Types routes
+  app.get("/api/custom-types", requireSubscriber, async (req, res) => {
+    try {
+      const types = await storage.getCustomTypes();
+      res.json(types);
+    } catch (error) {
+      res.status(500).send("Özel türler yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/custom-types", requireSubscriber, async (req, res) => {
+    try {
+      const validatedData = insertCustomTypeSchema.parse(req.body);
+      const existing = await storage.getCustomTypesByCategory(validatedData.category);
+      if (existing.some(t => t.value === validatedData.value)) {
+        return res.status(409).json({ message: "Bu tür zaten mevcut" });
+      }
+      const customType = await storage.createCustomType(validatedData);
+      res.status(201).json(customType);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).json({ message: "Geçersiz veri", errors: error.errors });
+      }
+      res.status(500).send("Özel tür oluşturulurken hata oluştu");
     }
   });
 

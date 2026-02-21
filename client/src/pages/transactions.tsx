@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { TransactionTable } from "@/components/transaction-table";
 import { TaxSummaryPanel } from "@/components/tax-summary-panel";
@@ -47,6 +47,7 @@ import {
   type Subcontractor,
   type Customer,
   type ProgressPayment,
+  type CustomType,
   transactionTypeEnum,
   isGrubuEnum,
   rayicGrubuEnum,
@@ -103,6 +104,54 @@ export default function Transactions() {
   const { data: progressPayments = [] } = useQuery<ProgressPayment[]>({
     queryKey: ["/api/progress-payments"],
   });
+
+  const { data: customTypes = [] } = useQuery<CustomType[]>({
+    queryKey: ["/api/custom-types"],
+  });
+
+  const [newTypeDialogOpen, setNewTypeDialogOpen] = useState(false);
+  const [newTypeCategory, setNewTypeCategory] = useState<"incomeKind" | "expenseKind">("incomeKind");
+  const [newTypeValue, setNewTypeValue] = useState("");
+  const [newTypeFieldCallback, setNewTypeFieldCallback] = useState<((val: string) => void) | null>(null);
+
+  const allIncomeKinds = useMemo(() => {
+    const customs = customTypes.filter(t => t.category === "incomeKind").map(t => t.value);
+    return [...incomeKindEnum, ...customs.filter(c => !incomeKindEnum.includes(c as any))];
+  }, [customTypes]);
+
+  const allExpenseKinds = useMemo(() => {
+    const customs = customTypes.filter(t => t.category === "expenseKind").map(t => t.value);
+    return [...expenseKindEnum, ...customs.filter(c => !expenseKindEnum.includes(c as any))];
+  }, [customTypes]);
+
+  const addTypeMutation = useMutation({
+    mutationFn: async (data: { category: string; value: string }) => {
+      const res = await apiRequest("POST", "/api/custom-types", data);
+      return res.json();
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/custom-types"] });
+      if (newTypeFieldCallback) {
+        newTypeFieldCallback(variables.value);
+      }
+      setNewTypeDialogOpen(false);
+      setNewTypeValue("");
+      toast({ title: "Başarılı", description: "Yeni tür eklendi" });
+    },
+    onError: (error: any) => {
+      const isDuplicate = error?.message?.includes("zaten mevcut") || error?.message?.includes("409");
+      toast({
+        title: "Hata",
+        description: isDuplicate ? "Bu tür zaten mevcut" : "Tür eklenirken hata oluştu",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleAddNewType = useCallback(() => {
+    if (!newTypeValue.trim()) return;
+    addTypeMutation.mutate({ category: newTypeCategory, value: newTypeValue.trim() });
+  }, [newTypeCategory, newTypeValue, addTypeMutation]);
 
   const createTransactionMutation = useMutation({
     mutationFn: async (data: InsertTransaction) => {
@@ -672,18 +721,30 @@ export default function Transactions() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Gelir Türü *</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value || ""}>
+                          <Select onValueChange={(val) => {
+                            if (val === "__add_new__") {
+                              setNewTypeCategory("incomeKind");
+                              setNewTypeFieldCallback(() => field.onChange);
+                              setNewTypeValue("");
+                              setNewTypeDialogOpen(true);
+                            } else {
+                              field.onChange(val);
+                            }
+                          }} value={field.value || ""}>
                             <FormControl>
                               <SelectTrigger data-testid="select-transaction-income-kind">
                                 <SelectValue placeholder="Gelir türü seçin" />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              {incomeKindEnum.map((kind) => (
+                              {allIncomeKinds.map((kind) => (
                                 <SelectItem key={kind} value={kind}>
                                   {kind}
                                 </SelectItem>
                               ))}
+                              <SelectItem value="__add_new__" className="font-medium border-t mt-1 pt-1">
+                                + Yeni Tür Ekle
+                              </SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
@@ -870,18 +931,30 @@ export default function Transactions() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Gider Türü</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value || ""}>
+                          <Select onValueChange={(val) => {
+                            if (val === "__add_new__") {
+                              setNewTypeCategory("expenseKind");
+                              setNewTypeFieldCallback(() => field.onChange);
+                              setNewTypeValue("");
+                              setNewTypeDialogOpen(true);
+                            } else {
+                              field.onChange(val);
+                            }
+                          }} value={field.value || ""}>
                             <FormControl>
                               <SelectTrigger data-testid="select-transaction-expense-kind">
                                 <SelectValue placeholder="Gider türü seçin" />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              {expenseKindEnum.map((kind) => (
+                              {allExpenseKinds.map((kind) => (
                                 <SelectItem key={kind} value={kind}>
                                   {kind}
                                 </SelectItem>
                               ))}
+                              <SelectItem value="__add_new__" className="font-medium border-t mt-1 pt-1">
+                                + Yeni Tür Ekle
+                              </SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
@@ -1080,6 +1153,41 @@ export default function Transactions() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={newTypeDialogOpen} onOpenChange={setNewTypeDialogOpen}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>
+              {newTypeCategory === "incomeKind" ? "Yeni Gelir Türü Ekle" : "Yeni Gider Türü Ekle"}
+            </DialogTitle>
+            <DialogDescription>
+              Eklenen tür bundan sonraki tüm seçimlerde görünecektir.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Tür Adı</label>
+              <Input
+                value={newTypeValue}
+                onChange={(e) => setNewTypeValue(e.target.value)}
+                placeholder={newTypeCategory === "incomeKind" ? "Örn: Kira Geliri" : "Örn: Nakliye Gideri"}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddNewType(); } }}
+                data-testid="input-new-type-value"
+                autoFocus
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNewTypeDialogOpen(false)} data-testid="button-cancel-new-type">
+              İptal
+            </Button>
+            <Button onClick={handleAddNewType} disabled={!newTypeValue.trim() || addTypeMutation.isPending} data-testid="button-save-new-type">
+              {addTypeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Ekle
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
