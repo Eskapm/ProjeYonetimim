@@ -323,7 +323,7 @@ export default function Invoices() {
   const enrichedInvoices = invoices.map(invoice => ({
     ...invoice,
     projectName: invoice.projectId ? projectMap.get(invoice.projectId)?.name : undefined,
-    customerName: invoice.customerId ? customerMap.get(invoice.customerId)?.name : undefined,
+    customerName: invoice.customerId ? (() => { const c = customerMap.get(invoice.customerId!); return c ? (c.companyName ? (c.name ? `${c.companyName} (${c.name})` : c.companyName) : (c.name ?? "")) : undefined; })() : undefined,
     subcontractorName: invoice.subcontractorId ? subcontractorMap.get(invoice.subcontractorId)?.name : undefined,
   }));
 
@@ -809,7 +809,7 @@ export default function Invoices() {
                           <SelectItem value="none">Seçilmedi</SelectItem>
                           {customers.map((customer) => (
                             <SelectItem key={customer.id} value={customer.id}>
-                              {customer.name}
+                              {customer.companyName ? (customer.name ? `${customer.companyName} (${customer.name})` : customer.companyName) : (customer.name ?? "")}
                             </SelectItem>
                           ))}
                         </SelectContent>

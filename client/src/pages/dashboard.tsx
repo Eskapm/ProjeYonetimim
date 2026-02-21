@@ -419,7 +419,7 @@ export default function Dashboard() {
                         <SelectItem value="none">Müşteri Seçilmedi</SelectItem>
                         {customers.map((customer) => (
                           <SelectItem key={customer.id} value={customer.id}>
-                            {customer.name}
+                            {customer.companyName ? (customer.name ? `${customer.companyName} (${customer.name})` : customer.companyName) : (customer.name ?? "")}
                           </SelectItem>
                         ))}
                       </SelectContent>

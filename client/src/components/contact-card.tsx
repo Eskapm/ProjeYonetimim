@@ -40,7 +40,8 @@ export function ContactCard({
 }: ContactCardProps) {
   const [detailOpen, setDetailOpen] = useState(false);
   
-  const initials = name
+  const displayName = name || companyName || "";
+  const initials = displayName
     .split(" ")
     .map((n) => n[0])
     .join("")
@@ -62,14 +63,14 @@ export function ContactCard({
           </Avatar>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <CardTitle className="text-lg truncate">{name}</CardTitle>
+              <CardTitle className="text-lg truncate">{name || companyName}</CardTitle>
               {supplierType && (
                 <Badge variant="secondary" className="text-xs">
                   {supplierType}
                 </Badge>
               )}
             </div>
-            {companyName && (
+            {companyName && name && (
               <p className="text-sm text-muted-foreground truncate">{companyName}</p>
             )}
             {contactPerson && !hasContacts && !companyName && (
@@ -169,7 +170,7 @@ export function ContactCard({
               </AvatarFallback>
             </Avatar>
             <div>
-              <span>{name}</span>
+              <span>{name || companyName}</span>
               {supplierType && (
                 <Badge variant="secondary" className="ml-2 text-xs">
                   {supplierType}
@@ -180,6 +181,13 @@ export function ContactCard({
         </DialogHeader>
         
         <div className="space-y-4 mt-4">
+          {name && (
+            <div>
+              <h4 className="text-sm font-semibold text-muted-foreground mb-1">Ad Soyad</h4>
+              <p className="text-sm">{name}</p>
+            </div>
+          )}
+
           {companyName && (
             <div>
               <h4 className="text-sm font-semibold text-muted-foreground mb-1">Firma Adı</h4>

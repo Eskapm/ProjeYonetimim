@@ -122,7 +122,7 @@ export interface ContactPerson {
 // Müşteriler tablosu
 export const customers = pgTable("customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  name: text("name").notNull(),
+  name: text("name").default(""),
   companyName: text("company_name"),
   contactPerson: text("contact_person"),
   phone: text("phone"),
@@ -137,7 +137,9 @@ const baseInsertCustomerSchema = createInsertSchema(customers).omit({
   createdAt: true,
 });
 
-export const insertCustomerSchema = baseInsertCustomerSchema.extend({
+export const insertCustomerBaseSchema = baseInsertCustomerSchema.extend({
+  name: z.string().optional().default(""),
+  companyName: z.string().optional().default(""),
   contacts: z.array(z.object({
     name: z.string(),
     phone: z.string().optional(),
@@ -145,6 +147,11 @@ export const insertCustomerSchema = baseInsertCustomerSchema.extend({
     title: z.string().optional(),
   })).optional().default([]),
 });
+
+export const insertCustomerSchema = insertCustomerBaseSchema.refine(
+  (data) => (data.name && data.name.trim().length > 0) || (data.companyName && data.companyName.trim().length > 0),
+  { message: "Ad Soyad veya Firma Adı alanlarından en az biri doldurulmalıdır", path: ["name"] }
+);
 
 export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;

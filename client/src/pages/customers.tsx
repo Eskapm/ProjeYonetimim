@@ -35,16 +35,20 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertCustomerSchema as baseInsertCustomerSchema, type Customer, type ContactPerson } from "@shared/schema";
+import { type Customer, type ContactPerson } from "@shared/schema";
 import { z } from "zod";
 
-const insertCustomerSchema = baseInsertCustomerSchema.extend({
-  companyName: z.string().optional().transform(val => val || ""),
-  contactPerson: z.string().optional().transform(val => val || ""),
-  phone: z.string().optional().transform(val => val || ""),
-  email: z.string().optional().transform(val => val || ""),
-  address: z.string().optional().transform(val => val || ""),
-});
+const insertCustomerSchema = z.object({
+  name: z.string().optional().default(""),
+  companyName: z.string().optional().default(""),
+  contactPerson: z.string().optional().default(""),
+  phone: z.string().optional().default(""),
+  email: z.string().optional().default(""),
+  address: z.string().optional().default(""),
+}).refine(
+  (data) => (data.name && data.name.trim().length > 0) || (data.companyName && data.companyName.trim().length > 0),
+  { message: "Ad Soyad veya Firma Adı alanlarından en az biri doldurulmalıdır", path: ["name"] }
+);
 
 type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -78,7 +82,7 @@ export default function Customers() {
   useEffect(() => {
     if (isDialogOpen && editingCustomer) {
       form.reset({
-        name: editingCustomer.name,
+        name: editingCustomer.name ?? "",
         companyName: editingCustomer.companyName ?? "",
         contactPerson: editingCustomer.contactPerson ?? "",
         phone: editingCustomer.phone ?? "",
@@ -197,7 +201,7 @@ export default function Customers() {
   const handleEdit = (customer: Customer) => {
     setEditingCustomer(customer);
     form.reset({
-      name: customer.name,
+      name: customer.name ?? "",
       companyName: customer.companyName ?? "",
       contactPerson: customer.contactPerson ?? "",
       phone: customer.phone ?? "",
@@ -233,7 +237,7 @@ export default function Customers() {
   };
 
   const filteredCustomers = customers.filter((customer) =>
-    customer.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (customer.name ?? "").toLowerCase().includes(searchTerm.toLowerCase()) ||
     customer.companyName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     customer.contactPerson?.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -306,7 +310,7 @@ export default function Customers() {
             <ContactCard
               key={customer.id}
               id={customer.id}
-              name={customer.name}
+              name={customer.name ?? ""}
               companyName={customer.companyName ?? undefined}
               contactPerson={customer.contactPerson ?? undefined}
               phone={customer.phone ?? undefined}
@@ -348,7 +352,7 @@ export default function Customers() {
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Ad Soyad *</FormLabel>
+                    <FormLabel>Ad Soyad</FormLabel>
                     <FormControl>
                       <Input
                         placeholder="Örn: Ahmet Yılmaz"

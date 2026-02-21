@@ -3,7 +3,7 @@ import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertProjectSchema, insertCustomerSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions } from "@shared/schema";
+import { insertProjectSchema, insertCustomerSchema, insertCustomerBaseSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions } from "@shared/schema";
 import { ZodError } from "zod";
 import { sendInvitationEmail } from "./email";
 import { nanoid } from "nanoid";
@@ -356,7 +356,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
     try {
-      const validatedData = insertCustomerSchema.partial().parse(req.body);
+      const validatedData = insertCustomerBaseSchema.partial().parse(req.body);
       const customer = await storage.updateCustomer(req.params.id, validatedData);
       if (!customer) {
         return res.status(404).send("Müşteri bulunamadı");

@@ -785,7 +785,7 @@ export default function Transactions() {
                       return projectCustomer ? (
                         <div className="md:col-span-2 p-3 bg-muted/50 rounded-lg">
                           <span className="text-sm text-muted-foreground">Müşteri: </span>
-                          <span className="font-medium">{projectCustomer.name}</span>
+                          <span className="font-medium">{projectCustomer.companyName ? (projectCustomer.name ? `${projectCustomer.companyName} (${projectCustomer.name})` : projectCustomer.companyName) : (projectCustomer.name ?? "")}</span>
                         </div>
                       ) : null;
                     })()}

@@ -1298,7 +1298,7 @@ export default function Hakedis() {
                             <SelectItem value="none">Müşteri seçilmedi</SelectItem>
                             {customers.map((customer) => (
                               <SelectItem key={customer.id} value={customer.id}>
-                                {customer.name}
+                                {customer.companyName ? (customer.name ? `${customer.companyName} (${customer.name})` : customer.companyName) : (customer.name ?? "")}
                               </SelectItem>
                             ))}
                           </SelectContent>

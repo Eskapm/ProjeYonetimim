@@ -415,7 +415,11 @@ export default function ProjectDetail() {
               <div className="space-y-1">
                 <p className="text-sm text-muted-foreground">Müşteri</p>
                 <p className="font-medium">
-                  {customers.find(c => c.id === project.customerId)?.name || "-"}
+                  {(() => {
+                    const c = customers.find(c => c.id === project.customerId);
+                    if (!c) return "-";
+                    return c.companyName ? (c.name ? `${c.companyName} (${c.name})` : c.companyName) : (c.name ?? "-");
+                  })()}
                 </p>
               </div>
             )}
@@ -741,7 +745,7 @@ export default function ProjectDetail() {
                           <SelectItem value="none">Müşteri yok</SelectItem>
                           {customers.map((customer) => (
                             <SelectItem key={customer.id} value={customer.id}>
-                              {customer.name}
+                              {customer.companyName ? (customer.name ? `${customer.companyName} (${customer.name})` : customer.companyName) : (customer.name ?? "")}
                             </SelectItem>
                           ))}
                         </SelectContent>

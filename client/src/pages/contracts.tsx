@@ -802,7 +802,7 @@ export default function Contracts() {
                       <FormItem>
                         <FormLabel>Müşteri</FormLabel>
                         <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50">
-                          <span className="text-sm">{projectCustomer.name}</span>
+                          <span className="text-sm">{projectCustomer.companyName ? (projectCustomer.name ? `${projectCustomer.companyName} (${projectCustomer.name})` : projectCustomer.companyName) : (projectCustomer.name ?? "")}</span>
                           <span className="text-xs text-muted-foreground ml-2">(Projeden otomatik)</span>
                         </div>
                       </FormItem>
@@ -833,7 +833,7 @@ export default function Contracts() {
                             <SelectContent>
                               {customers.map((customer) => (
                                 <SelectItem key={customer.id} value={customer.id}>
-                                  {customer.name}
+                                  {customer.companyName ? (customer.name ? `${customer.companyName} (${customer.name})` : customer.companyName) : (customer.name ?? "")}
                                 </SelectItem>
                               ))}
                             </SelectContent>

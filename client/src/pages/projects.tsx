@@ -539,7 +539,11 @@ export default function Projects() {
                           <SelectItem value="none">Müşteri yok</SelectItem>
                           {customers.map((customer) => (
                             <SelectItem key={customer.id} value={customer.id}>
-                              {customer.name}
+                              {customer.companyName
+                                ? customer.name
+                                  ? `${customer.companyName} (${customer.name})`
+                                  : customer.companyName
+                                : customer.name ?? ""}
                             </SelectItem>
                           ))}
                         </SelectContent>
