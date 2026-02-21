@@ -39,6 +39,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, type ContactPerson, projectStatusEnum, contractTypeEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useProjectContext } from "@/hooks/use-project-context";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
@@ -53,6 +54,7 @@ export default function Projects() {
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
+  const { setActiveProjectId } = useProjectContext();
 
   const [customerMode, setCustomerMode] = useState<CustomerMode>("none");
   const [contractMode, setContractMode] = useState<ContractMode>("none");
@@ -334,6 +336,8 @@ export default function Projects() {
       queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
+
+      setActiveProjectId(newProject.id);
 
       toast({
         title: "Başarılı",
