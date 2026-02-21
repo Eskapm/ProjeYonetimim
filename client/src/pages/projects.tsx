@@ -31,7 +31,9 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
-import { Plus, Search, Loader2 } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import { Plus, Search, Loader2, UserPlus, FileText, ChevronDown, ChevronUp } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, projectStatusEnum, contractTypeEnum } from "@shared/schema";
@@ -39,6 +41,9 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+
+type CustomerMode = "none" | "new" | "existing";
+type ContractMode = "none" | "new" | "existing";
 
 export default function Projects() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -49,47 +54,41 @@ export default function Projects() {
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
 
-  // Fetch projects
+  const [customerMode, setCustomerMode] = useState<CustomerMode>("none");
+  const [contractMode, setContractMode] = useState<ContractMode>("none");
+
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerCompanyName, setNewCustomerCompanyName] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerEmail, setNewCustomerEmail] = useState("");
+
+  const [newContractTitle, setNewContractTitle] = useState("");
+  const [newContractNumber, setNewContractNumber] = useState("");
+  const [newContractType, setNewContractType] = useState("");
+  const [newContractAmount, setNewContractAmount] = useState("");
+  const [newContractAdvanceRate, setNewContractAdvanceRate] = useState("");
+  const [newContractAdvanceDeductionRate, setNewContractAdvanceDeductionRate] = useState("");
+  const [newContractRetentionRate, setNewContractRetentionRate] = useState("");
+  const [newContractStartDate, setNewContractStartDate] = useState("");
+  const [newContractEndDate, setNewContractEndDate] = useState("");
+
+  const [customerSectionOpen, setCustomerSectionOpen] = useState(false);
+  const [contractSectionOpen, setContractSectionOpen] = useState(false);
+
+  const [isSaving, setIsSaving] = useState(false);
+
   const { data: projects = [], isLoading, error } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
   });
 
-  // Fetch customers for the form
   const { data: customers = [] } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
   });
 
-  // Fetch contracts for the form
   const { data: contracts = [] } = useQuery<Contract[]>({
     queryKey: ["/api/contracts"],
   });
 
-
-  // Create project mutation
-  const createProjectMutation = useMutation({
-    mutationFn: async (data: InsertProject) => {
-      const response = await apiRequest("POST", "/api/projects", data);
-      return response.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
-      toast({
-        title: "Başarılı",
-        description: "Proje başarıyla oluşturuldu",
-      });
-      setIsDialogOpen(false);
-      form.reset();
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Hata",
-        description: error.message || "Proje oluşturulurken bir hata oluştu",
-        variant: "destructive",
-      });
-    },
-  });
-
-  // Update project mutation
   const updateProjectMutation = useMutation({
     mutationFn: async ({ id, data }: { id: string; data: Partial<InsertProject> }) => {
       const response = await apiRequest("PATCH", `/api/projects/${id}`, data);
@@ -114,7 +113,6 @@ export default function Projects() {
     },
   });
 
-  // Delete project mutation
   const deleteProjectMutation = useMutation({
     mutationFn: async (id: string) => {
       await apiRequest("DELETE", `/api/projects/${id}`);
@@ -136,7 +134,6 @@ export default function Projects() {
     },
   });
 
-  // Form setup
   const form = useForm<InsertProject>({
     resolver: zodResolver(insertProjectSchema),
     defaultValues: {
@@ -158,8 +155,27 @@ export default function Projects() {
     },
   });
 
-  const onSubmit = (data: InsertProject) => {
-    // Convert empty strings to null for optional fields
+  const resetInlineFields = () => {
+    setCustomerMode("none");
+    setContractMode("none");
+    setNewCustomerName("");
+    setNewCustomerCompanyName("");
+    setNewCustomerPhone("");
+    setNewCustomerEmail("");
+    setNewContractTitle("");
+    setNewContractNumber("");
+    setNewContractType("");
+    setNewContractAmount("");
+    setNewContractAdvanceRate("");
+    setNewContractAdvanceDeductionRate("");
+    setNewContractRetentionRate("");
+    setNewContractStartDate("");
+    setNewContractEndDate("");
+    setCustomerSectionOpen(false);
+    setContractSectionOpen(false);
+  };
+
+  const onSubmit = async (data: InsertProject) => {
     const cleanedData = {
       ...data,
       location: data.location || null,
@@ -168,7 +184,6 @@ export default function Projects() {
       endDate: data.endDate || null,
       description: data.description || null,
       notes: data.notes || null,
-      // Explicitly convert empty string, "none", or undefined to null
       customerId: (data.customerId === "" || data.customerId === "none" || !data.customerId) ? null : data.customerId,
       contractId: (data.contractId === "" || data.contractId === "none" || !data.contractId) ? null : data.contractId,
       contractType: (data.contractType === "" || data.contractType === "none" || !data.contractType) ? null : data.contractType,
@@ -180,8 +195,126 @@ export default function Projects() {
 
     if (editingProject) {
       updateProjectMutation.mutate({ id: editingProject.id, data: cleanedData });
-    } else {
-      createProjectMutation.mutate(cleanedData);
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      let customerId: string | null = null;
+      let contractId: string | null = null;
+
+      if (customerMode === "new") {
+        if (!newCustomerName.trim() && !newCustomerCompanyName.trim()) {
+          toast({
+            title: "Hata",
+            description: "Müşteri için Ad Soyad veya Firma Adı alanlarından en az birini doldurun",
+            variant: "destructive",
+          });
+          setIsSaving(false);
+          return;
+        }
+        const customerRes = await apiRequest("POST", "/api/customers", {
+          name: newCustomerName || "",
+          companyName: newCustomerCompanyName || "",
+          phone: newCustomerPhone || "",
+          email: newCustomerEmail || "",
+          contacts: [],
+        });
+        const newCustomer = await customerRes.json();
+        customerId = newCustomer.id;
+      } else if (customerMode === "existing") {
+        customerId = cleanedData.customerId;
+      }
+
+      if (contractMode === "new") {
+        if (!newContractTitle.trim()) {
+          toast({
+            title: "Hata",
+            description: "Sözleşme başlığı zorunludur",
+            variant: "destructive",
+          });
+          setIsSaving(false);
+          return;
+        }
+        if (!newContractAmount.trim()) {
+          toast({
+            title: "Hata",
+            description: "Sözleşme tutarı zorunludur",
+            variant: "destructive",
+          });
+          setIsSaving(false);
+          return;
+        }
+      }
+
+      const existingContractId = contractMode === "existing" ? cleanedData.contractId : null;
+
+      const projectRes = await apiRequest("POST", "/api/projects", {
+        ...cleanedData,
+        customerId: customerId,
+        contractId: existingContractId,
+        contractType: contractMode === "new" ? (newContractType || null) : cleanedData.contractType,
+        contractAmount: contractMode === "new" ? (newContractAmount || null) : cleanedData.contractAmount,
+        advancePayment: contractMode === "new" ? (
+          Number(newContractAmount || 0) > 0 && Number(newContractAdvanceRate || 0) > 0
+            ? (Number(newContractAmount) * Number(newContractAdvanceRate) / 100).toFixed(2)
+            : null
+        ) : cleanedData.advancePayment,
+        advanceDeductionRate: contractMode === "new" ? (newContractAdvanceDeductionRate || null) : cleanedData.advanceDeductionRate,
+      });
+      const newProject = await projectRes.json();
+
+      if (contractMode === "new") {
+        try {
+          const contractRes = await apiRequest("POST", "/api/contracts", {
+            projectId: newProject.id,
+            title: newContractTitle,
+            contractNumber: newContractNumber || null,
+            contractType: newContractType || null,
+            totalAmount: newContractAmount || "0",
+            startDate: newContractStartDate || null,
+            endDate: newContractEndDate || null,
+            advancePaymentRate: newContractAdvanceRate || "0",
+            advanceDeductionRate: newContractAdvanceDeductionRate || "0",
+            retentionRate: newContractRetentionRate || "0",
+            status: "Taslak",
+            relatedPartyId: customerId || null,
+            partyType: "Müşteri",
+          });
+          const newContract = await contractRes.json();
+          contractId = newContract.id;
+
+          await apiRequest("PATCH", `/api/projects/${newProject.id}`, {
+            contractId: contractId,
+          });
+        } catch (contractError: any) {
+          toast({
+            title: "Uyarı",
+            description: "Proje oluşturuldu ancak sözleşme eklenirken hata oluştu. Sözleşmeyi daha sonra ekleyebilirsiniz.",
+            variant: "destructive",
+          });
+        }
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contracts"] });
+
+      toast({
+        title: "Başarılı",
+        description: "Proje başarıyla oluşturuldu",
+      });
+      setIsDialogOpen(false);
+      form.reset();
+      resetInlineFields();
+    } catch (error: any) {
+      toast({
+        title: "Hata",
+        description: error.message || "Proje oluşturulurken bir hata oluştu",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -204,6 +337,7 @@ export default function Projects() {
       advancePayment: "",
       advanceDeductionRate: "",
     });
+    resetInlineFields();
     setIsDialogOpen(true);
   };
 
@@ -226,6 +360,18 @@ export default function Projects() {
       advancePayment: project.advancePayment ?? "",
       advanceDeductionRate: project.advanceDeductionRate ?? "",
     });
+    if (project.customerId) {
+      setCustomerMode("existing");
+    } else {
+      setCustomerMode("none");
+    }
+    if ((project as any).contractId) {
+      setContractMode("existing");
+    } else {
+      setContractMode("none");
+    }
+    setCustomerSectionOpen(false);
+    setContractSectionOpen(false);
     setIsDialogOpen(true);
   }, [form]);
 
@@ -239,7 +385,6 @@ export default function Projects() {
     }
   };
 
-  // Filter projects
   const filteredProjects = projects.filter((project) => {
     const matchesSearch = project.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       project.location?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -247,16 +392,13 @@ export default function Projects() {
     return matchesSearch && matchesStatus;
   });
 
-  // Calculate cost per sqm for display
   const getProjectWithCostPerSqm = (project: Project) => {
-    // This is a placeholder - in a real app, you'd calculate this from transactions
     return {
       ...project,
       costPerSqm: "0 TL",
     };
   };
 
-  // Handle query parameter for editing or adding new project
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const editId = params.get('edit');
@@ -269,7 +411,6 @@ export default function Projects() {
       }
     } else if (action === 'new' && !isDialogOpen) {
       handleAddProject();
-      // Clear the action parameter after opening dialog
       const url = new URL(window.location.href);
       url.searchParams.delete('action');
       window.history.replaceState({}, '', url.pathname + url.search);
@@ -335,7 +476,6 @@ export default function Projects() {
         </Select>
       </div>
 
-      {/* Error state */}
       {error && (
         <div className="text-center py-12">
           <p className="text-destructive">Projeler yüklenirken bir hata oluştu</p>
@@ -343,7 +483,6 @@ export default function Projects() {
         </div>
       )}
 
-      {/* Loading state */}
       {isLoading && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -354,7 +493,6 @@ export default function Projects() {
         </div>
       )}
 
-      {/* Empty state */}
       {!isLoading && !error && filteredProjects.length === 0 && (
         <div className="text-center py-12">
           <p className="text-muted-foreground text-lg">
@@ -371,7 +509,6 @@ export default function Projects() {
         </div>
       )}
 
-      {/* Projects grid */}
       {!isLoading && !error && filteredProjects.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredProjects.map((project) => {
@@ -396,15 +533,13 @@ export default function Projects() {
         </div>
       )}
 
-      {/* Create/Edit Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={(open) => {
         if (!open) {
-          // Clear state and query parameter when dialog is closed
           setIsDialogOpen(false);
           setEditingProject(null);
           form.reset();
+          resetInlineFields();
           if (window.location.search.includes('edit=')) {
-            // Remove only the edit parameter, stay on current page
             const url = new URL(window.location.href);
             url.searchParams.delete('edit');
             window.history.replaceState({}, '', url.pathname + url.search);
@@ -421,7 +556,7 @@ export default function Projects() {
             <DialogDescription>
               {editingProject 
                 ? "Proje bilgilerini güncelleyin" 
-                : "Yeni bir proje oluşturmak için aşağıdaki bilgileri doldurun"}
+                : "Yeni bir proje oluşturmak için bilgileri doldurun. Müşteri ve sözleşme bilgilerini isterseniz buradan ekleyin."}
             </DialogDescription>
           </DialogHeader>
 
@@ -522,166 +657,427 @@ export default function Projects() {
                     </FormItem>
                   )}
                 />
+              </div>
 
-                <FormField
-                  control={form.control}
-                  name="customerId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Müşteri</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value || "none"}>
-                        <FormControl>
-                          <SelectTrigger data-testid="select-project-customer">
-                            <SelectValue placeholder="Müşteri seçin" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="none">Müşteri yok</SelectItem>
-                          {customers.map((customer) => (
-                            <SelectItem key={customer.id} value={customer.id}>
-                              {customer.companyName
-                                ? customer.name
-                                  ? `${customer.companyName} (${customer.name})`
-                                  : customer.companyName
-                                : customer.name ?? ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+              {/* Müşteri Bölümü */}
+              <div className="border rounded-md">
+                <button
+                  type="button"
+                  className="flex items-center justify-between gap-2 w-full p-3 text-left"
+                  onClick={() => setCustomerSectionOpen(!customerSectionOpen)}
+                  data-testid="button-toggle-customer-section"
+                >
+                  <div className="flex items-center gap-2">
+                    <UserPlus className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium text-sm">Müşteri Bilgileri</span>
+                    {customerMode === "new" && <span className="text-xs text-muted-foreground">(Yeni müşteri eklenecek)</span>}
+                    {customerMode === "existing" && <span className="text-xs text-muted-foreground">(Mevcut müşteri seçildi)</span>}
+                    {customerMode === "none" && <span className="text-xs text-muted-foreground">(Opsiyonel)</span>}
+                  </div>
+                  {customerSectionOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
 
-                <FormField
-                  control={form.control}
-                  name="contractId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Sözleşme</FormLabel>
-                      <Select 
-                        onValueChange={(value) => {
-                          field.onChange(value);
-                          // Sözleşme seçildiğinde verileri otomatik doldur
-                          if (value && value !== "none") {
-                            const selectedContract = contracts.find(c => c.id === value);
-                            if (selectedContract) {
-                              form.setValue("contractType", selectedContract.contractType || "");
-                              form.setValue("contractAmount", selectedContract.totalAmount || "");
-                              form.setValue("advanceDeductionRate", (selectedContract as any).advanceDeductionRate || "");
-                              form.setValue("profitMargin", (selectedContract as any).profitMargin || "");
-                              // Avans ödemesi hesapla
-                              const advanceRate = Number(selectedContract.advancePaymentRate) || 0;
-                              const totalAmount = Number(selectedContract.totalAmount) || 0;
-                              const advancePayment = totalAmount > 0 && advanceRate > 0 ? (totalAmount * advanceRate / 100) : 0;
-                              form.setValue("advancePayment", advancePayment > 0 ? advancePayment.toFixed(2) : "");
-                            }
-                          } else {
-                            // Sözleşme temizlenirse alanları temizle
-                            form.setValue("contractType", "");
-                            form.setValue("contractAmount", "");
-                            form.setValue("advancePayment", "");
-                            form.setValue("advanceDeductionRate", "");
-                            form.setValue("profitMargin", "");
-                          }
-                        }} 
-                        value={field.value || "none"}
-                      >
-                        <FormControl>
-                          <SelectTrigger data-testid="select-contract">
-                            <SelectValue placeholder="Sözleşme seçin" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="none">Sözleşme yok</SelectItem>
-                          {contracts.map((contract) => (
-                            <SelectItem key={contract.id} value={contract.id}>
-                              {contract.title} {contract.contractNumber ? `(${contract.contractNumber})` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                {/* Sözleşme seçiliyse bilgilerini göster */}
-                {form.watch("contractId") && form.watch("contractId") !== "none" && (() => {
-                  const selectedContract = contracts.find(c => c.id === form.watch("contractId"));
-                  if (!selectedContract) return null;
-                  
-                  return (
-                    <div className="md:col-span-2 p-3 rounded-md border bg-muted/30 space-y-2">
-                      <h4 className="font-medium text-sm">Sözleşme Bilgileri (Otomatik)</h4>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-                        <div>
-                          <span className="text-muted-foreground">Tür:</span>
-                          <span className="ml-1">{selectedContract.contractType || "-"}</span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Tutar:</span>
-                          <span className="ml-1 font-mono">{Number(selectedContract.totalAmount || 0).toLocaleString("tr-TR")} TL</span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Avans Oranı:</span>
-                          <span className="ml-1">%{selectedContract.advancePaymentRate || "0"}</span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Avans Kesinti:</span>
-                          <span className="ml-1">%{(selectedContract as any).advanceDeductionRate || "0"}</span>
-                        </div>
-                        {selectedContract.contractType === "Maliyet + Kar" && (
-                          <div>
-                            <span className="text-muted-foreground">Kar Marjı:</span>
-                            <span className="ml-1">%{(selectedContract as any).profitMargin || "0"}</span>
-                          </div>
+                {customerSectionOpen && (
+                  <div className="px-3 pb-3 space-y-3 border-t pt-3">
+                    {!editingProject && (
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant={customerMode === "none" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setCustomerMode("none")}
+                          data-testid="button-customer-none"
+                        >
+                          Yok
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={customerMode === "new" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setCustomerMode("new")}
+                          data-testid="button-customer-new"
+                        >
+                          <UserPlus className="h-3 w-3 mr-1" />
+                          Yeni Müşteri
+                        </Button>
+                        {customers.length > 0 && (
+                          <Button
+                            type="button"
+                            variant={customerMode === "existing" ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setCustomerMode("existing")}
+                            data-testid="button-customer-existing"
+                          >
+                            Mevcut Müşteri
+                          </Button>
                         )}
                       </div>
-                    </div>
-                  );
-                })()}
+                    )}
 
-                <FormField
-                  control={form.control}
-                  name="description"
-                  render={({ field }) => (
-                    <FormItem className="md:col-span-2">
-                      <FormLabel>Açıklama</FormLabel>
-                      <FormControl>
-                        <Textarea 
-                          {...field}
-                          value={field.value ?? ""}
-                          placeholder="Proje hakkında detaylı bilgi..."
-                          rows={3}
-                          data-testid="input-project-description"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                    {customerMode === "new" && !editingProject && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Ad Soyad</Label>
+                          <Input
+                            value={newCustomerName}
+                            onChange={(e) => setNewCustomerName(e.target.value)}
+                            placeholder="Kişi adı soyadı"
+                            data-testid="input-new-customer-name"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Firma Adı</Label>
+                          <Input
+                            value={newCustomerCompanyName}
+                            onChange={(e) => setNewCustomerCompanyName(e.target.value)}
+                            placeholder="Firma adı"
+                            data-testid="input-new-customer-company"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Telefon</Label>
+                          <Input
+                            value={newCustomerPhone}
+                            onChange={(e) => setNewCustomerPhone(e.target.value)}
+                            placeholder="Telefon numarası"
+                            data-testid="input-new-customer-phone"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">E-posta</Label>
+                          <Input
+                            value={newCustomerEmail}
+                            onChange={(e) => setNewCustomerEmail(e.target.value)}
+                            placeholder="E-posta adresi"
+                            type="email"
+                            data-testid="input-new-customer-email"
+                          />
+                        </div>
+                        <p className="text-xs text-muted-foreground md:col-span-2">
+                          Ad Soyad veya Firma Adı alanlarından en az birini doldurun.
+                        </p>
+                      </div>
+                    )}
 
-                <FormField
-                  control={form.control}
-                  name="notes"
-                  render={({ field }) => (
-                    <FormItem className="md:col-span-2">
-                      <FormLabel>Notlar</FormLabel>
-                      <FormControl>
-                        <Textarea 
-                          {...field}
-                          value={field.value ?? ""}
-                          placeholder="Ekstra notlar..."
-                          rows={3}
-                          data-testid="input-project-notes"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                    {(customerMode === "existing" || editingProject) && (
+                      <FormField
+                        control={form.control}
+                        name="customerId"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Müşteri Seçin</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value || "none"}>
+                              <FormControl>
+                                <SelectTrigger data-testid="select-project-customer">
+                                  <SelectValue placeholder="Müşteri seçin" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="none">Müşteri yok</SelectItem>
+                                {customers.map((customer) => (
+                                  <SelectItem key={customer.id} value={customer.id}>
+                                    {customer.companyName
+                                      ? customer.name
+                                        ? `${customer.companyName} (${customer.name})`
+                                        : customer.companyName
+                                      : customer.name ?? ""}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Sözleşme Bölümü */}
+              <div className="border rounded-md">
+                <button
+                  type="button"
+                  className="flex items-center justify-between gap-2 w-full p-3 text-left"
+                  onClick={() => setContractSectionOpen(!contractSectionOpen)}
+                  data-testid="button-toggle-contract-section"
+                >
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium text-sm">Sözleşme Bilgileri</span>
+                    {contractMode === "new" && <span className="text-xs text-muted-foreground">(Yeni sözleşme eklenecek)</span>}
+                    {contractMode === "existing" && <span className="text-xs text-muted-foreground">(Mevcut sözleşme seçildi)</span>}
+                    {contractMode === "none" && <span className="text-xs text-muted-foreground">(Opsiyonel)</span>}
+                  </div>
+                  {contractSectionOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+
+                {contractSectionOpen && (
+                  <div className="px-3 pb-3 space-y-3 border-t pt-3">
+                    {!editingProject && (
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant={contractMode === "none" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setContractMode("none")}
+                          data-testid="button-contract-none"
+                        >
+                          Yok
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={contractMode === "new" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setContractMode("new")}
+                          data-testid="button-contract-new"
+                        >
+                          <FileText className="h-3 w-3 mr-1" />
+                          Yeni Sözleşme
+                        </Button>
+                        {contracts.length > 0 && (
+                          <Button
+                            type="button"
+                            variant={contractMode === "existing" ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setContractMode("existing")}
+                            data-testid="button-contract-existing"
+                          >
+                            Mevcut Sözleşme
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {contractMode === "new" && !editingProject && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="space-y-1.5 md:col-span-2">
+                          <Label className="text-sm">Sözleşme Başlığı *</Label>
+                          <Input
+                            value={newContractTitle}
+                            onChange={(e) => setNewContractTitle(e.target.value)}
+                            placeholder="Örn: Ana Sözleşme"
+                            data-testid="input-new-contract-title"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Sözleşme No</Label>
+                          <Input
+                            value={newContractNumber}
+                            onChange={(e) => setNewContractNumber(e.target.value)}
+                            placeholder="Sözleşme numarası"
+                            data-testid="input-new-contract-number"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Sözleşme Türü</Label>
+                          <Select value={newContractType} onValueChange={setNewContractType}>
+                            <SelectTrigger data-testid="select-new-contract-type">
+                              <SelectValue placeholder="Tür seçin" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {contractTypeEnum.map((type) => (
+                                <SelectItem key={type} value={type}>{type}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Toplam Tutar (TL) *</Label>
+                          <Input
+                            value={newContractAmount}
+                            onChange={(e) => setNewContractAmount(e.target.value)}
+                            type="number"
+                            step="0.01"
+                            placeholder="0,00"
+                            data-testid="input-new-contract-amount"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Avans Oranı (%)</Label>
+                          <Input
+                            value={newContractAdvanceRate}
+                            onChange={(e) => setNewContractAdvanceRate(e.target.value)}
+                            type="number"
+                            step="0.01"
+                            placeholder="0"
+                            data-testid="input-new-contract-advance-rate"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Avans Kesinti Oranı (%)</Label>
+                          <Input
+                            value={newContractAdvanceDeductionRate}
+                            onChange={(e) => setNewContractAdvanceDeductionRate(e.target.value)}
+                            type="number"
+                            step="0.01"
+                            placeholder="0"
+                            data-testid="input-new-contract-advance-deduction-rate"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Teminat Kesinti Oranı (%)</Label>
+                          <Input
+                            value={newContractRetentionRate}
+                            onChange={(e) => setNewContractRetentionRate(e.target.value)}
+                            type="number"
+                            step="0.01"
+                            placeholder="0"
+                            data-testid="input-new-contract-retention-rate"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Başlangıç Tarihi</Label>
+                          <Input
+                            value={newContractStartDate}
+                            onChange={(e) => setNewContractStartDate(e.target.value)}
+                            type="date"
+                            data-testid="input-new-contract-start-date"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-sm">Bitiş Tarihi</Label>
+                          <Input
+                            value={newContractEndDate}
+                            onChange={(e) => setNewContractEndDate(e.target.value)}
+                            type="date"
+                            data-testid="input-new-contract-end-date"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {(contractMode === "existing" || editingProject) && (
+                      <>
+                        <FormField
+                          control={form.control}
+                          name="contractId"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Sözleşme Seçin</FormLabel>
+                              <Select 
+                                onValueChange={(value) => {
+                                  field.onChange(value);
+                                  if (value && value !== "none") {
+                                    const selectedContract = contracts.find(c => c.id === value);
+                                    if (selectedContract) {
+                                      form.setValue("contractType", selectedContract.contractType || "");
+                                      form.setValue("contractAmount", selectedContract.totalAmount || "");
+                                      form.setValue("advanceDeductionRate", (selectedContract as any).advanceDeductionRate || "");
+                                      form.setValue("profitMargin", (selectedContract as any).profitMargin || "");
+                                      const advanceRate = Number(selectedContract.advancePaymentRate) || 0;
+                                      const totalAmount = Number(selectedContract.totalAmount) || 0;
+                                      const advancePayment = totalAmount > 0 && advanceRate > 0 ? (totalAmount * advanceRate / 100) : 0;
+                                      form.setValue("advancePayment", advancePayment > 0 ? advancePayment.toFixed(2) : "");
+                                    }
+                                  } else {
+                                    form.setValue("contractType", "");
+                                    form.setValue("contractAmount", "");
+                                    form.setValue("advancePayment", "");
+                                    form.setValue("advanceDeductionRate", "");
+                                    form.setValue("profitMargin", "");
+                                  }
+                                }} 
+                                value={field.value || "none"}
+                              >
+                                <FormControl>
+                                  <SelectTrigger data-testid="select-contract">
+                                    <SelectValue placeholder="Sözleşme seçin" />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  <SelectItem value="none">Sözleşme yok</SelectItem>
+                                  {contracts.map((contract) => (
+                                    <SelectItem key={contract.id} value={contract.id}>
+                                      {contract.title} {contract.contractNumber ? `(${contract.contractNumber})` : ""}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+
+                        {form.watch("contractId") && form.watch("contractId") !== "none" && (() => {
+                          const selectedContract = contracts.find(c => c.id === form.watch("contractId"));
+                          if (!selectedContract) return null;
+                          
+                          return (
+                            <div className="p-3 rounded-md border bg-muted/30 space-y-2">
+                              <h4 className="font-medium text-sm">Sözleşme Bilgileri (Otomatik)</h4>
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                                <div>
+                                  <span className="text-muted-foreground">Tür:</span>
+                                  <span className="ml-1">{selectedContract.contractType || "-"}</span>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground">Tutar:</span>
+                                  <span className="ml-1 font-mono">{Number(selectedContract.totalAmount || 0).toLocaleString("tr-TR")} TL</span>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground">Avans Oranı:</span>
+                                  <span className="ml-1">%{selectedContract.advancePaymentRate || "0"}</span>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground">Avans Kesinti:</span>
+                                  <span className="ml-1">%{(selectedContract as any).advanceDeductionRate || "0"}</span>
+                                </div>
+                                {selectedContract.contractType === "Maliyet + Kar" && (
+                                  <div>
+                                    <span className="text-muted-foreground">Kar Marjı:</span>
+                                    <span className="ml-1">%{(selectedContract as any).profitMargin || "0"}</span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Açıklama</FormLabel>
+                    <FormControl>
+                      <Textarea 
+                        {...field}
+                        value={field.value ?? ""}
+                        placeholder="Proje hakkında detaylı bilgi..."
+                        rows={3}
+                        data-testid="input-project-description"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="notes"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Notlar</FormLabel>
+                    <FormControl>
+                      <Textarea 
+                        {...field}
+                        value={field.value ?? ""}
+                        placeholder="Ekstra notlar..."
+                        rows={3}
+                        data-testid="input-project-notes"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <DialogFooter>
                 <Button 
@@ -691,9 +1087,8 @@ export default function Projects() {
                     setIsDialogOpen(false);
                     setEditingProject(null);
                     form.reset();
-                    // Clear query parameter when closing dialog
+                    resetInlineFields();
                     if (window.location.search.includes('edit=')) {
-                      // Remove only the edit parameter, stay on current page
                       const url = new URL(window.location.href);
                       url.searchParams.delete('edit');
                       window.history.replaceState({}, '', url.pathname + url.search);
@@ -705,10 +1100,10 @@ export default function Projects() {
                 </Button>
                 <Button 
                   type="submit" 
-                  disabled={createProjectMutation.isPending || updateProjectMutation.isPending}
+                  disabled={isSaving || updateProjectMutation.isPending}
                   data-testid="button-save-project"
                 >
-                  {(createProjectMutation.isPending || updateProjectMutation.isPending) && (
+                  {(isSaving || updateProjectMutation.isPending) && (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   )}
                   {editingProject ? "Güncelle" : "Oluştur"}
@@ -719,7 +1114,6 @@ export default function Projects() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={!!deleteProjectId} onOpenChange={(open) => !open && setDeleteProjectId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
