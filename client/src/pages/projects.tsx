@@ -33,10 +33,10 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Plus, Search, Loader2, UserPlus, FileText, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, Search, Loader2, UserPlus, FileText, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, projectStatusEnum, contractTypeEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, type ContactPerson, projectStatusEnum, contractTypeEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -61,6 +61,7 @@ export default function Projects() {
   const [newCustomerCompanyName, setNewCustomerCompanyName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [newCustomerEmail, setNewCustomerEmail] = useState("");
+  const [newCustomerContacts, setNewCustomerContacts] = useState<ContactPerson[]>([]);
 
   const [newContractTitle, setNewContractTitle] = useState("");
   const [newContractNumber, setNewContractNumber] = useState("");
@@ -178,6 +179,7 @@ export default function Projects() {
     setNewCustomerCompanyName("");
     setNewCustomerPhone("");
     setNewCustomerEmail("");
+    setNewCustomerContacts([]);
     setNewContractTitle("");
     setNewContractNumber("");
     setNewContractType("");
@@ -233,7 +235,7 @@ export default function Projects() {
           companyName: newCustomerCompanyName || "",
           phone: newCustomerPhone || "",
           email: newCustomerEmail || "",
-          contacts: [],
+          contacts: newCustomerContacts.filter(c => c.name.trim()),
         });
         const newCustomer = await customerRes.json();
         customerId = newCustomer.id;
@@ -789,6 +791,101 @@ export default function Projects() {
                         <p className="text-xs text-muted-foreground md:col-span-2">
                           Ad Soyad veya Firma Adı alanlarından en az birini doldurun.
                         </p>
+
+                        {newCustomerCompanyName.trim() && (
+                          <div className="md:col-span-2 space-y-3 border rounded-lg p-3 mt-1">
+                            <div className="flex items-center justify-between">
+                              <Label className="text-sm font-medium">İletişim Kişileri</Label>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setNewCustomerContacts(prev => [...prev, { name: "", phone: "", email: "", title: "" }])}
+                                data-testid="button-add-inline-contact"
+                              >
+                                <UserPlus className="h-4 w-4 mr-2" />
+                                Kişi Ekle
+                              </Button>
+                            </div>
+                            {newCustomerContacts.length === 0 ? (
+                              <p className="text-xs text-muted-foreground text-center py-2">
+                                Henüz iletişim kişisi eklenmemiş.
+                              </p>
+                            ) : (
+                              newCustomerContacts.map((contact, index) => (
+                                <div key={index} className="border rounded-md p-3 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs font-medium">Kişi {index + 1}</span>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => setNewCustomerContacts(prev => prev.filter((_, i) => i !== index))}
+                                      data-testid={`button-remove-inline-contact-${index}`}
+                                    >
+                                      <Trash2 className="h-4 w-4 text-destructive" />
+                                    </Button>
+                                  </div>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="text-xs font-medium">Ad Soyad *</label>
+                                      <Input
+                                        placeholder="Örn: Ahmet Yılmaz"
+                                        value={contact.name}
+                                        onChange={(e) => {
+                                          const updated = [...newCustomerContacts];
+                                          updated[index] = { ...updated[index], name: e.target.value };
+                                          setNewCustomerContacts(updated);
+                                        }}
+                                        data-testid={`input-inline-contact-name-${index}`}
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-xs font-medium">Ünvan</label>
+                                      <Input
+                                        placeholder="Örn: Genel Müdür"
+                                        value={contact.title || ""}
+                                        onChange={(e) => {
+                                          const updated = [...newCustomerContacts];
+                                          updated[index] = { ...updated[index], title: e.target.value };
+                                          setNewCustomerContacts(updated);
+                                        }}
+                                        data-testid={`input-inline-contact-title-${index}`}
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-xs font-medium">Telefon</label>
+                                      <Input
+                                        placeholder="Örn: +90 532 555 66 77"
+                                        value={contact.phone || ""}
+                                        onChange={(e) => {
+                                          const updated = [...newCustomerContacts];
+                                          updated[index] = { ...updated[index], phone: e.target.value };
+                                          setNewCustomerContacts(updated);
+                                        }}
+                                        data-testid={`input-inline-contact-phone-${index}`}
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-xs font-medium">E-posta</label>
+                                      <Input
+                                        type="email"
+                                        placeholder="Örn: ahmet@firma.com"
+                                        value={contact.email || ""}
+                                        onChange={(e) => {
+                                          const updated = [...newCustomerContacts];
+                                          updated[index] = { ...updated[index], email: e.target.value };
+                                          setNewCustomerContacts(updated);
+                                        }}
+                                        data-testid={`input-inline-contact-email-${index}`}
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
