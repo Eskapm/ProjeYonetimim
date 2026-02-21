@@ -355,31 +355,34 @@ export default function Projects() {
         try {
           const relatedPartyId = newContractPartyType === "Müşteri" ? (customerId || newContractRelatedPartyId || null) : (newContractRelatedPartyId || null);
           
-          const contractRes = await apiRequest("POST", "/api/contracts", {
+          const contractPayload: Record<string, any> = {
             projectId: newProject.id,
             title: newContractTitle,
-            contractNumber: newContractNumber || null,
-            contractType: newContractType || null,
             totalAmount: newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.grandTotal.toFixed(2) : (newContractAmount || "0"),
-            subtotal: newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.subtotal.toFixed(2) : null,
-            vatAmount: newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.vatAmount.toFixed(2) : null,
-            isInvoiced: newContractType === "Birim Fiyatlı" ? (inlineIsInvoiced ? "true" : "false") : null,
-            vatRate: newContractType === "Birim Fiyatlı" ? inlineVatRate : null,
-            startDate: cleanedData.startDate || null,
-            endDate: cleanedData.endDate || null,
-            signDate: newContractSignDate || null,
+            status: newContractStatus || "Taslak",
+            partyType: newContractPartyType || "Müşteri",
             advancePaymentRate: newContractAdvanceRate || "0",
             advanceDeductionRate: newContractAdvanceDeductionRate || "0",
             retentionRate: newContractRetentionRate || "0",
-            profitMargin: newContractProfitMargin || null,
-            paymentMethod: newContractPaymentMethod || null,
-            status: newContractStatus || "Taslak",
-            description: newContractDescription || null,
-            terms: newContractTerms || null,
-            notes: newContractNotes || null,
-            relatedPartyId: relatedPartyId,
-            partyType: newContractPartyType || "Müşteri",
-          });
+          };
+          if (newContractNumber) contractPayload.contractNumber = newContractNumber;
+          if (newContractType) contractPayload.contractType = newContractType;
+          if (cleanedData.startDate) contractPayload.startDate = cleanedData.startDate;
+          if (cleanedData.endDate) contractPayload.endDate = cleanedData.endDate;
+          if (newContractSignDate) contractPayload.signDate = newContractSignDate;
+          if (newContractProfitMargin) contractPayload.profitMargin = newContractProfitMargin;
+          if (newContractPaymentMethod) contractPayload.paymentMethod = newContractPaymentMethod;
+          if (newContractDescription) contractPayload.description = newContractDescription;
+          if (newContractTerms) contractPayload.terms = newContractTerms;
+          if (newContractNotes) contractPayload.notes = newContractNotes;
+          if (relatedPartyId) contractPayload.relatedPartyId = relatedPartyId;
+          if (newContractType === "Birim Fiyatlı") {
+            contractPayload.subtotal = inlineLineItemCalc.subtotal.toFixed(2);
+            contractPayload.vatAmount = inlineLineItemCalc.vatAmount.toFixed(2);
+            contractPayload.isInvoiced = inlineIsInvoiced ? "true" : "false";
+            contractPayload.vatRate = inlineVatRate;
+          }
+          const contractRes = await apiRequest("POST", "/api/contracts", contractPayload);
           const newContract = await contractRes.json();
           contractId = newContract.id;
 
@@ -418,9 +421,10 @@ export default function Projects() {
             queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
           }
         } catch (contractError: any) {
+          console.error("Contract creation error:", contractError);
           toast({
             title: "Uyarı",
-            description: "Proje oluşturuldu ancak sözleşme eklenirken hata oluştu. Sözleşmeyi daha sonra ekleyebilirsiniz.",
+            description: `Proje oluşturuldu ancak sözleşme eklenirken hata oluştu: ${contractError?.message || "Bilinmeyen hata"}`,
             variant: "destructive",
           });
         }

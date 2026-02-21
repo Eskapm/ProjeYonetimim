@@ -630,13 +630,22 @@ const baseInsertContractSchema = createInsertSchema(contracts).omit({
 });
 
 export const insertContractSchema = baseInsertContractSchema.extend({
-  partyType: z.string().optional().default("Müşteri"),
+  partyType: z.string().optional().nullable().default("Müşteri"),
   relatedPartyId: z.string().optional().nullable(),
-  isInvoiced: z.string().optional().default("false"),
-  vatRate: z.number().optional().default(20),
-  subtotal: z.string().optional().default("0"),
-  vatAmount: z.string().optional().default("0"),
-  profitMargin: z.string().optional().default("0"),
+  isInvoiced: z.string().optional().nullable().default("false"),
+  vatRate: z.number().optional().nullable().default(20),
+  subtotal: z.string().optional().nullable().default("0"),
+  vatAmount: z.string().optional().nullable().default("0"),
+  profitMargin: z.string().optional().nullable().default("0"),
+  contractNumber: z.string().optional().nullable(),
+  contractType: z.string().optional().nullable(),
+  startDate: z.string().optional().nullable(),
+  endDate: z.string().optional().nullable(),
+  signDate: z.string().optional().nullable(),
+  paymentMethod: z.string().optional().nullable(),
+  description: z.string().optional().nullable(),
+  terms: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
 });
 
 export type InsertContract = z.infer<typeof insertContractSchema>;

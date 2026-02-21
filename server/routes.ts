@@ -1547,8 +1547,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json(contract);
     } catch (error: any) {
       if (error instanceof ZodError) {
-        return res.status(400).send(error.message || "Geçersiz sözleşme verisi");
+        console.error("Contract validation error:", JSON.stringify(error.errors));
+        return res.status(400).json({ message: "Geçersiz sözleşme verisi", errors: error.errors });
       }
+      console.error("Contract creation error:", error);
       res.status(500).send("Sözleşme oluşturulurken hata oluştu");
     }
   });
