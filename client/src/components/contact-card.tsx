@@ -10,6 +10,7 @@ import type { ContactPerson } from "@shared/schema";
 interface ContactCardProps {
   id: string;
   name: string;
+  companyName?: string;
   contactPerson?: string;
   phone?: string;
   email?: string;
@@ -25,6 +26,7 @@ interface ContactCardProps {
 export function ContactCard({
   id,
   name,
+  companyName,
   contactPerson,
   phone,
   email,
@@ -67,7 +69,10 @@ export function ContactCard({
                 </Badge>
               )}
             </div>
-            {contactPerson && !hasContacts && (
+            {companyName && (
+              <p className="text-sm text-muted-foreground truncate">{companyName}</p>
+            )}
+            {contactPerson && !hasContacts && !companyName && (
               <p className="text-sm text-muted-foreground truncate">{contactPerson}</p>
             )}
             {specialty && (
@@ -175,6 +180,13 @@ export function ContactCard({
         </DialogHeader>
         
         <div className="space-y-4 mt-4">
+          {companyName && (
+            <div>
+              <h4 className="text-sm font-semibold text-muted-foreground mb-1">Firma Adı</h4>
+              <p className="text-sm">{companyName}</p>
+            </div>
+          )}
+
           {specialty && (
             <div>
               <h4 className="text-sm font-semibold text-muted-foreground mb-1">Uzmanlık Alanı</h4>

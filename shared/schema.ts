@@ -123,7 +123,8 @@ export interface ContactPerson {
 export const customers = pgTable("customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
-  contactPerson: text("contact_person"), // Geriye uyumluluk için tutuldu
+  companyName: text("company_name"),
+  contactPerson: text("contact_person"),
   phone: text("phone"),
   email: text("email"),
   address: text("address"),

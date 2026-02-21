@@ -39,6 +39,7 @@ import { insertCustomerSchema as baseInsertCustomerSchema, type Customer, type C
 import { z } from "zod";
 
 const insertCustomerSchema = baseInsertCustomerSchema.extend({
+  companyName: z.string().optional().transform(val => val || ""),
   contactPerson: z.string().optional().transform(val => val || ""),
   phone: z.string().optional().transform(val => val || ""),
   email: z.string().optional().transform(val => val || ""),
@@ -66,6 +67,7 @@ export default function Customers() {
     resolver: zodResolver(insertCustomerSchema),
     defaultValues: {
       name: "",
+      companyName: "",
       contactPerson: "",
       phone: "",
       email: "",
@@ -77,6 +79,7 @@ export default function Customers() {
     if (isDialogOpen && editingCustomer) {
       form.reset({
         name: editingCustomer.name,
+        companyName: editingCustomer.companyName ?? "",
         contactPerson: editingCustomer.contactPerson ?? "",
         phone: editingCustomer.phone ?? "",
         email: editingCustomer.email ?? "",
@@ -86,6 +89,7 @@ export default function Customers() {
     } else if (isDialogOpen && !editingCustomer) {
       form.reset({
         name: "",
+        companyName: "",
         contactPerson: "",
         phone: "",
         email: "",
@@ -180,6 +184,7 @@ export default function Customers() {
     setEditingCustomer(null);
     form.reset({
       name: "",
+      companyName: "",
       contactPerson: "",
       phone: "",
       email: "",
@@ -193,6 +198,7 @@ export default function Customers() {
     setEditingCustomer(customer);
     form.reset({
       name: customer.name,
+      companyName: customer.companyName ?? "",
       contactPerson: customer.contactPerson ?? "",
       phone: customer.phone ?? "",
       email: customer.email ?? "",
@@ -228,6 +234,7 @@ export default function Customers() {
 
   const filteredCustomers = customers.filter((customer) =>
     customer.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    customer.companyName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     customer.contactPerson?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -300,6 +307,7 @@ export default function Customers() {
               key={customer.id}
               id={customer.id}
               name={customer.name}
+              companyName={customer.companyName ?? undefined}
               contactPerson={customer.contactPerson ?? undefined}
               phone={customer.phone ?? undefined}
               email={customer.email ?? undefined}
@@ -340,12 +348,30 @@ export default function Customers() {
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Firma Adı *</FormLabel>
+                    <FormLabel>Ad Soyad *</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Örn: Yılmaz Holding A.Ş."
+                        placeholder="Örn: Ahmet Yılmaz"
                         {...field}
                         data-testid="input-customer-name"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="companyName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Firma Adı</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="Örn: Yılmaz Holding A.Ş. (Firma ise doldurun)"
+                        {...field}
+                        data-testid="input-customer-company-name"
                       />
                     </FormControl>
                     <FormMessage />
@@ -377,10 +403,10 @@ export default function Customers() {
                   name="phone"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Firma Telefonu</FormLabel>
+                      <FormLabel>Telefon</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="Örn: +90 216 555 66 77"
+                          placeholder="Örn: +90 555 123 45 67"
                           {...field}
                           data-testid="input-customer-phone"
                         />
@@ -395,11 +421,11 @@ export default function Customers() {
                   name="email"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Firma E-posta</FormLabel>
+                      <FormLabel>E-posta</FormLabel>
                       <FormControl>
                         <Input
                           type="email"
-                          placeholder="Örn: info@firma.com"
+                          placeholder="Örn: ahmet@email.com"
                           {...field}
                           data-testid="input-customer-email"
                         />
