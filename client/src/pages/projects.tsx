@@ -36,7 +36,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Plus, Search, Loader2, UserPlus, FileText, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, type ContactPerson, projectStatusEnum, contractTypeEnum, contractStatusEnum, paymentMethodEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, type ContactPerson, projectStatusEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useProjectContext } from "@/hooks/use-project-context";
@@ -65,43 +65,10 @@ export default function Projects() {
   const [newCustomerEmail, setNewCustomerEmail] = useState("");
   const [newCustomerContacts, setNewCustomerContacts] = useState<ContactPerson[]>([]);
 
-  const [newContractTitle, setNewContractTitle] = useState("");
-  const [newContractNumber, setNewContractNumber] = useState("");
-  const [newContractType, setNewContractType] = useState("");
-  const [newContractAmount, setNewContractAmount] = useState("");
-  const [newContractAdvanceRate, setNewContractAdvanceRate] = useState("");
-  const [newContractAdvanceDeductionRate, setNewContractAdvanceDeductionRate] = useState("");
-  const [newContractRetentionRate, setNewContractRetentionRate] = useState("");
-  const [newContractSignDate, setNewContractSignDate] = useState("");
-  const [newContractStatus, setNewContractStatus] = useState("Taslak");
-  const [newContractProfitMargin, setNewContractProfitMargin] = useState("");
-  const [newContractPaymentMethod, setNewContractPaymentMethod] = useState("");
-  const [newContractDescription, setNewContractDescription] = useState("");
-  const [newContractTerms, setNewContractTerms] = useState("");
-  const [newContractNotes, setNewContractNotes] = useState("");
-  const [contractFiles, setContractFiles] = useState<File[]>([]);
-
   const [customerSectionOpen, setCustomerSectionOpen] = useState(false);
   const [contractSectionOpen, setContractSectionOpen] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
-
-  const handleContractFileUpload = async (file: File): Promise<{ fileUrl: string; fileType: string; fileSize: number } | null> => {
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const response = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-        credentials: "include",
-      });
-      if (!response.ok) throw new Error("Dosya yüklenemedi");
-      const data = await response.json();
-      return { fileUrl: data.fileUrl, fileType: data.fileType, fileSize: data.fileSize };
-    } catch {
-      return null;
-    }
-  };
 
   const { data: projects = [], isLoading, error } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
@@ -189,21 +156,6 @@ export default function Projects() {
     setNewCustomerPhone("");
     setNewCustomerEmail("");
     setNewCustomerContacts([]);
-    setNewContractTitle("");
-    setNewContractNumber("");
-    setNewContractType("");
-    setNewContractAmount("");
-    setNewContractAdvanceRate("");
-    setNewContractAdvanceDeductionRate("");
-    setNewContractRetentionRate("");
-    setNewContractSignDate("");
-    setNewContractStatus("Taslak");
-    setNewContractProfitMargin("");
-    setNewContractPaymentMethod("");
-    setNewContractDescription("");
-    setNewContractTerms("");
-    setNewContractNotes("");
-    setContractFiles([]);
     setCustomerSectionOpen(false);
     setContractSectionOpen(false);
   };
@@ -259,99 +211,14 @@ export default function Projects() {
         customerId = cleanedData.customerId;
       }
 
-      if (contractMode === "new") {
-        if (!newContractTitle.trim()) {
-          toast({
-            title: "Hata",
-            description: "Sözleşme başlığı zorunludur",
-            variant: "destructive",
-          });
-          setIsSaving(false);
-          return;
-        }
-        if (!newContractAmount.trim()) {
-          toast({
-            title: "Hata",
-            description: "Sözleşme tutarı zorunludur",
-            variant: "destructive",
-          });
-          setIsSaving(false);
-          return;
-        }
-      }
-
       const existingContractId = contractMode === "existing" ? cleanedData.contractId : null;
 
       const projectRes = await apiRequest("POST", "/api/projects", {
         ...cleanedData,
         customerId: customerId,
         contractId: existingContractId,
-        contractType: contractMode === "new" ? (newContractType || null) : cleanedData.contractType,
-        contractAmount: contractMode === "new" ? (newContractAmount || null) : cleanedData.contractAmount,
-        advancePayment: contractMode === "new" ? (
-          Number(newContractAmount || 0) > 0 && Number(newContractAdvanceRate || 0) > 0
-            ? (Number(newContractAmount) * Number(newContractAdvanceRate) / 100).toFixed(2)
-            : null
-        ) : cleanedData.advancePayment,
-        advanceDeductionRate: contractMode === "new" ? (newContractAdvanceDeductionRate || null) : cleanedData.advanceDeductionRate,
       });
       const newProject = await projectRes.json();
-
-      if (contractMode === "new") {
-        try {
-          const contractRes = await apiRequest("POST", "/api/contracts", {
-            projectId: newProject.id,
-            title: newContractTitle,
-            contractNumber: newContractNumber || null,
-            contractType: newContractType || null,
-            totalAmount: newContractAmount || "0",
-            startDate: cleanedData.startDate || null,
-            endDate: cleanedData.endDate || null,
-            signDate: newContractSignDate || null,
-            advancePaymentRate: newContractAdvanceRate || "0",
-            advanceDeductionRate: newContractAdvanceDeductionRate || "0",
-            retentionRate: newContractRetentionRate || "0",
-            profitMargin: newContractProfitMargin || null,
-            paymentMethod: newContractPaymentMethod || null,
-            status: newContractStatus || "Taslak",
-            description: newContractDescription || null,
-            terms: newContractTerms || null,
-            notes: newContractNotes || null,
-            relatedPartyId: customerId || null,
-            partyType: "Müşteri",
-          });
-          const newContract = await contractRes.json();
-          contractId = newContract.id;
-
-          await apiRequest("PATCH", `/api/projects/${newProject.id}`, {
-            contractId: contractId,
-          });
-
-          if (contractFiles.length > 0) {
-            for (const file of contractFiles) {
-              const uploadResult = await handleContractFileUpload(file);
-              if (uploadResult) {
-                await apiRequest("POST", "/api/documents", {
-                  projectId: newProject.id,
-                  name: `Sözleşme - ${newContractTitle} - ${file.name}`,
-                  category: "Sözleşme",
-                  fileUrl: uploadResult.fileUrl,
-                  fileType: uploadResult.fileType,
-                  fileSize: uploadResult.fileSize,
-                  description: `${newContractTitle} sözleşmesine ait döküman`,
-                });
-              }
-            }
-            queryClient.invalidateQueries({ queryKey: ["/api/documents"] });
-          }
-        } catch (contractError: any) {
-          toast({
-            title: "Uyarı",
-            description: "Proje oluşturuldu ancak sözleşme eklenirken hata oluştu. Sözleşmeyi daha sonra ekleyebilirsiniz.",
-            variant: "destructive",
-          });
-        }
-      }
 
       queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
@@ -359,13 +226,31 @@ export default function Projects() {
 
       setActiveProjectId(newProject.id);
 
-      toast({
-        title: "Başarılı",
-        description: "Proje başarıyla oluşturuldu",
-      });
-      setIsDialogOpen(false);
-      form.reset();
-      resetInlineFields();
+      if (contractMode === "new") {
+        toast({
+          title: "Başarılı",
+          description: "Proje oluşturuldu. Sözleşme ekleme ekranı açılıyor...",
+        });
+        setIsDialogOpen(false);
+        form.reset();
+        resetInlineFields();
+
+        const params = new URLSearchParams();
+        params.set("action", "add");
+        params.set("projectId", newProject.id);
+        if (cleanedData.startDate) params.set("startDate", cleanedData.startDate);
+        if (cleanedData.endDate) params.set("endDate", cleanedData.endDate);
+        if (customerId) params.set("customerId", customerId);
+        setLocation(`/sozlesmeler?${params.toString()}`);
+      } else {
+        toast({
+          title: "Başarılı",
+          description: "Proje başarıyla oluşturuldu",
+        });
+        setIsDialogOpen(false);
+        form.reset();
+        resetInlineFields();
+      }
     } catch (error: any) {
       toast({
         title: "Hata",
@@ -1004,196 +889,10 @@ export default function Projects() {
                     )}
 
                     {contractMode === "new" && !editingProject && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Sözleşme No</Label>
-                          <Input
-                            value={newContractNumber}
-                            onChange={(e) => setNewContractNumber(e.target.value)}
-                            placeholder="Sözleşme numarası"
-                            data-testid="input-new-contract-number"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Sözleşme Başlığı *</Label>
-                          <Input
-                            value={newContractTitle}
-                            onChange={(e) => setNewContractTitle(e.target.value)}
-                            placeholder="Örn: Ana Sözleşme"
-                            data-testid="input-new-contract-title"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Sözleşme Türü</Label>
-                          <Select value={newContractType} onValueChange={setNewContractType}>
-                            <SelectTrigger data-testid="select-new-contract-type">
-                              <SelectValue placeholder="Tür seçin" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {contractTypeEnum.map((type) => (
-                                <SelectItem key={type} value={type}>{type}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Sözleşme Bedeli (TL) *</Label>
-                          <Input
-                            value={newContractAmount}
-                            onChange={(e) => setNewContractAmount(e.target.value)}
-                            type="number"
-                            step="0.01"
-                            placeholder="0,00"
-                            data-testid="input-new-contract-amount"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">İmza Tarihi</Label>
-                          <Input
-                            value={newContractSignDate}
-                            onChange={(e) => setNewContractSignDate(e.target.value)}
-                            type="date"
-                            data-testid="input-new-contract-sign-date"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Durum</Label>
-                          <Select value={newContractStatus} onValueChange={setNewContractStatus}>
-                            <SelectTrigger data-testid="select-new-contract-status">
-                              <SelectValue placeholder="Durum seçin" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {contractStatusEnum.map((status) => (
-                                <SelectItem key={status} value={status}>{status}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Kar Marjı (%)</Label>
-                          <Input
-                            value={newContractProfitMargin}
-                            onChange={(e) => setNewContractProfitMargin(e.target.value)}
-                            type="number"
-                            step="0.01"
-                            placeholder="0"
-                            data-testid="input-new-contract-profit-margin"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Avans Oranı (%)</Label>
-                          <Input
-                            value={newContractAdvanceRate}
-                            onChange={(e) => setNewContractAdvanceRate(e.target.value)}
-                            type="number"
-                            step="0.01"
-                            placeholder="0"
-                            data-testid="input-new-contract-advance-rate"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Avans Kesinti Oranı (%)</Label>
-                          <Input
-                            value={newContractAdvanceDeductionRate}
-                            onChange={(e) => setNewContractAdvanceDeductionRate(e.target.value)}
-                            type="number"
-                            step="0.01"
-                            placeholder="0"
-                            data-testid="input-new-contract-advance-deduction-rate"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Teminat Kesinti Oranı (%)</Label>
-                          <Input
-                            value={newContractRetentionRate}
-                            onChange={(e) => setNewContractRetentionRate(e.target.value)}
-                            type="number"
-                            step="0.01"
-                            placeholder="0"
-                            data-testid="input-new-contract-retention-rate"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-sm">Ödeme Yöntemi</Label>
-                          <Select value={newContractPaymentMethod} onValueChange={setNewContractPaymentMethod}>
-                            <SelectTrigger data-testid="select-new-contract-payment-method">
-                              <SelectValue placeholder="Ödeme yöntemi seçin" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {paymentMethodEnum.map((method) => (
-                                <SelectItem key={method} value={method}>{method}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5 md:col-span-2">
-                          <Label className="text-sm">Açıklama</Label>
-                          <Textarea
-                            value={newContractDescription}
-                            onChange={(e) => setNewContractDescription(e.target.value)}
-                            placeholder="Sözleşme açıklaması..."
-                            rows={2}
-                            data-testid="input-new-contract-description"
-                          />
-                        </div>
-                        <div className="space-y-1.5 md:col-span-2">
-                          <Label className="text-sm">Sözleşme Maddeleri</Label>
-                          <Textarea
-                            value={newContractTerms}
-                            onChange={(e) => setNewContractTerms(e.target.value)}
-                            placeholder="Sözleşme maddeleri..."
-                            rows={3}
-                            data-testid="input-new-contract-terms"
-                          />
-                        </div>
-                        <div className="space-y-1.5 md:col-span-2">
-                          <Label className="text-sm">Notlar</Label>
-                          <Textarea
-                            value={newContractNotes}
-                            onChange={(e) => setNewContractNotes(e.target.value)}
-                            placeholder="Ek notlar..."
-                            rows={2}
-                            data-testid="input-new-contract-notes"
-                          />
-                        </div>
-                        <div className="md:col-span-2 space-y-1.5">
-                          <Label className="text-sm">Sözleşme Dökümanı (PDF, Tarama vb.)</Label>
-                          <div className="flex items-center gap-2">
-                            <Input
-                              type="file"
-                              multiple
-                              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"
-                              onChange={(e) => {
-                                if (e.target.files) {
-                                  setContractFiles(prev => [...prev, ...Array.from(e.target.files!)]);
-                                }
-                              }}
-                              data-testid="input-new-contract-file"
-                            />
-                          </div>
-                          {contractFiles.length > 0 && (
-                            <div className="space-y-1 mt-2">
-                              {contractFiles.map((file, i) => (
-                                <div key={i} className="flex items-center justify-between text-xs bg-muted/50 rounded px-2 py-1">
-                                  <span className="truncate">{file.name}</span>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-5 w-5 shrink-0"
-                                    onClick={() => setContractFiles(prev => prev.filter((_, idx) => idx !== i))}
-                                    data-testid={`button-remove-contract-file-${i}`}
-                                  >
-                                    <span className="text-destructive text-xs">X</span>
-                                  </Button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          <p className="text-xs text-muted-foreground">
-                            Sözleşme başlangıç/bitiş tarihleri proje tarihlerinden otomatik alınır. Yüklenen dosyalar Dökümanlar modülünde de görünür.
-                          </p>
-                        </div>
+                      <div className="p-3 bg-muted/50 rounded-md">
+                        <p className="text-sm text-muted-foreground" data-testid="text-contract-redirect-info">
+                          Proje kaydedildikten sonra sözleşmeler modülündeki sözleşme ekleme ekranı otomatik açılacaktır. Proje tarihleri ve müşteri bilgisi otomatik aktarılır.
+                        </p>
                       </div>
                     )}
 

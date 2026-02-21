@@ -285,18 +285,19 @@ export default function Contracts() {
     });
   }, [contracts, projects, searchTerm, statusFilter, projectFilter]);
 
-  const handleAddContract = useCallback((preselectedProjectId?: string) => {
+  const handleAddContract = useCallback((options?: { projectId?: string; startDate?: string; endDate?: string; customerId?: string }) => {
     setEditingContract(null);
+    const projectId = options?.projectId || activeProjectId || "";
     form.reset({
-      projectId: preselectedProjectId || activeProjectId || "",
+      projectId,
       partyType: "Müşteri",
-      relatedPartyId: "",
+      relatedPartyId: options?.customerId || "",
       title: "",
       contractNumber: "",
       contractType: "",
       totalAmount: "",
-      startDate: "",
-      endDate: "",
+      startDate: options?.startDate || "",
+      endDate: options?.endDate || "",
       signDate: "",
       status: "Taslak",
       advancePaymentRate: "0",
@@ -312,20 +313,23 @@ export default function Contracts() {
     setIsInvoiced(false);
     setVatRate(20);
     setContractDocFiles([]);
+    if (projectId) {
+      setActiveProjectId(projectId);
+    }
     setIsDialogOpen(true);
-  }, [form]);
+  }, [form, activeProjectId, setActiveProjectId]);
 
-  // URL parametresinden proje seçimi kontrolü
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const action = params.get('action');
     const projectId = params.get('projectId');
     
     if (action === 'add' && !isDialogOpen) {
-      // URL'yi temizle
       setLocation('/sozlesmeler', { replace: true });
-      // Formu aç, varsa proje seçili olarak
-      handleAddContract(projectId || undefined);
+      const startDate = params.get('startDate') || undefined;
+      const endDate = params.get('endDate') || undefined;
+      const customerId = params.get('customerId') || undefined;
+      handleAddContract({ projectId: projectId || undefined, startDate, endDate, customerId });
     }
   }, [location, isDialogOpen, setLocation, handleAddContract]);
 
@@ -449,8 +453,11 @@ export default function Contracts() {
         const advanceDeductionRate = Number(contract.advanceDeductionRate) || 0;
         const advanceAmount = contractTotal > 0 && advanceRate > 0 ? (contractTotal * advanceRate / 100) : 0;
         
-        // Proje sözleşme tutarını, avans tutarını ve avans kesinti oranını güncelle
         const projectUpdateData: any = {};
+        if (isNewContract) {
+          projectUpdateData.contractId = contract.id;
+          projectUpdateData.contractType = contract.contractType || null;
+        }
         if (contractTotal > 0) {
           projectUpdateData.contractAmount = contractTotal.toFixed(2);
         }
