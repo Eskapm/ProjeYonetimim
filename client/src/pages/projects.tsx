@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ProjectCard } from "@/components/project-card";
@@ -33,10 +33,18 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Plus, Search, Loader2, UserPlus, FileText, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Plus, Search, Loader2, UserPlus, FileText, ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, type ContactPerson, projectStatusEnum, contractTypeEnum, contractStatusEnum, contractPartyTypeEnum, paymentMethodEnum } from "@shared/schema";
+import { insertProjectSchema, type InsertProject, type Project, type Customer, type Contract, type ContactPerson, projectStatusEnum, contractTypeEnum, contractStatusEnum, contractPartyTypeEnum, paymentMethodEnum, vatRateEnum } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useProjectContext } from "@/hooks/use-project-context";
@@ -45,6 +53,15 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 
 type CustomerMode = "none" | "new" | "existing";
 type ContractMode = "none" | "new" | "existing";
+
+interface InlineLineItem {
+  sequenceNo: number;
+  itemName: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  total: string;
+}
 
 export default function Projects() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -83,10 +100,43 @@ export default function Projects() {
   const [newContractRelatedPartyId, setNewContractRelatedPartyId] = useState("");
   const [contractFiles, setContractFiles] = useState<File[]>([]);
 
+  const [inlineLineItems, setInlineLineItems] = useState<InlineLineItem[]>([]);
+  const [inlineIsInvoiced, setInlineIsInvoiced] = useState(false);
+  const [inlineVatRate, setInlineVatRate] = useState<number>(20);
+
   const [customerSectionOpen, setCustomerSectionOpen] = useState(false);
   const [contractSectionOpen, setContractSectionOpen] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  const unitOptions = ["m²", "m³", "m", "adet", "kg", "ton", "lt", "takım", "set", "gün", "saat"];
+
+  const inlineLineItemCalc = useMemo(() => {
+    const subtotal = inlineLineItems.reduce((sum, item) => sum + Number(item.total || 0), 0);
+    const vatAmount = inlineIsInvoiced ? subtotal * (inlineVatRate / 100) : 0;
+    const grandTotal = subtotal + vatAmount;
+    return { subtotal, vatAmount, grandTotal };
+  }, [inlineLineItems, inlineIsInvoiced, inlineVatRate]);
+
+  const addInlineLineItem = () => {
+    const newSeq = inlineLineItems.length > 0 ? Math.max(...inlineLineItems.map(i => i.sequenceNo)) + 1 : 1;
+    setInlineLineItems([...inlineLineItems, { sequenceNo: newSeq, itemName: "", unit: "m²", quantity: "", unitPrice: "", total: "0" }]);
+  };
+
+  const removeInlineLineItem = (index: number) => {
+    setInlineLineItems(inlineLineItems.filter((_, i) => i !== index).map((item, i) => ({ ...item, sequenceNo: i + 1 })));
+  };
+
+  const updateInlineLineItem = (index: number, field: keyof InlineLineItem, value: string) => {
+    const newItems = [...inlineLineItems];
+    newItems[index] = { ...newItems[index], [field]: value };
+    if (field === "quantity" || field === "unitPrice") {
+      const qty = field === "quantity" ? Number(value) : Number(newItems[index].quantity);
+      const price = field === "unitPrice" ? Number(value) : Number(newItems[index].unitPrice);
+      newItems[index].total = (qty * price).toFixed(2);
+    }
+    setInlineLineItems(newItems);
+  };
 
   const { data: projects = [], isLoading, error } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
@@ -212,6 +262,9 @@ export default function Projects() {
     setNewContractPartyType("Müşteri");
     setNewContractRelatedPartyId("");
     setContractFiles([]);
+    setInlineLineItems([]);
+    setInlineIsInvoiced(false);
+    setInlineVatRate(20);
     setCustomerSectionOpen(false);
     setContractSectionOpen(false);
   };
@@ -287,12 +340,12 @@ export default function Projects() {
         customerId: customerId,
         contractId: existingContractId,
         contractType: contractMode === "new" ? (newContractType || null) : cleanedData.contractType,
-        contractAmount: contractMode === "new" ? (newContractAmount || null) : cleanedData.contractAmount,
-        advancePayment: contractMode === "new" ? (
-          Number(newContractAmount || 0) > 0 && Number(newContractAdvanceRate || 0) > 0
-            ? (Number(newContractAmount) * Number(newContractAdvanceRate) / 100).toFixed(2)
-            : null
-        ) : cleanedData.advancePayment,
+        contractAmount: contractMode === "new" ? (newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.grandTotal.toFixed(2) : (newContractAmount || null)) : cleanedData.contractAmount,
+        advancePayment: contractMode === "new" ? (() => {
+          const baseAmount = newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.grandTotal : Number(newContractAmount || 0);
+          const rate = Number(newContractAdvanceRate || 0);
+          return baseAmount > 0 && rate > 0 ? (baseAmount * rate / 100).toFixed(2) : null;
+        })() : cleanedData.advancePayment,
         advanceDeductionRate: contractMode === "new" ? (newContractAdvanceDeductionRate || null) : cleanedData.advanceDeductionRate,
         profitMargin: contractMode === "new" ? (newContractProfitMargin || null) : cleanedData.profitMargin,
       });
@@ -307,7 +360,11 @@ export default function Projects() {
             title: newContractTitle,
             contractNumber: newContractNumber || null,
             contractType: newContractType || null,
-            totalAmount: newContractAmount || "0",
+            totalAmount: newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.grandTotal.toFixed(2) : (newContractAmount || "0"),
+            subtotal: newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.subtotal.toFixed(2) : null,
+            vatAmount: newContractType === "Birim Fiyatlı" ? inlineLineItemCalc.vatAmount.toFixed(2) : null,
+            isInvoiced: newContractType === "Birim Fiyatlı" ? (inlineIsInvoiced ? "true" : "false") : null,
+            vatRate: newContractType === "Birim Fiyatlı" ? inlineVatRate : null,
             startDate: cleanedData.startDate || null,
             endDate: cleanedData.endDate || null,
             signDate: newContractSignDate || null,
@@ -325,6 +382,19 @@ export default function Projects() {
           });
           const newContract = await contractRes.json();
           contractId = newContract.id;
+
+          if (newContractType === "Birim Fiyatlı" && inlineLineItems.length > 0) {
+            for (const item of inlineLineItems) {
+              await apiRequest("POST", `/api/contracts/${contractId}/line-items`, {
+                sequenceNo: item.sequenceNo,
+                itemName: item.itemName,
+                unit: item.unit,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                total: item.total,
+              });
+            }
+          }
 
           await apiRequest("PATCH", `/api/projects/${newProject.id}`, {
             contractId: contractId,
@@ -1152,10 +1222,155 @@ export default function Projects() {
                           )}
 
                           {newContractType === "Birim Fiyatlı" && (
-                            <div className="md:col-span-2 p-3 bg-muted/50 rounded-md">
-                              <p className="text-sm text-muted-foreground">
-                                Birim fiyatlı sözleşme için iş kalemleri, proje kaydedildikten sonra Sözleşmeler modülünden düzenlenebilir.
-                              </p>
+                            <div className="md:col-span-2 space-y-3">
+                              <div className="flex items-center justify-between">
+                                <Label className="text-sm font-semibold">İş Kalemleri</Label>
+                                <div className="flex items-center gap-4">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="checkbox"
+                                      id="inline-is-invoiced"
+                                      checked={inlineIsInvoiced}
+                                      onChange={(e) => setInlineIsInvoiced(e.target.checked)}
+                                      className="rounded"
+                                    />
+                                    <Label htmlFor="inline-is-invoiced" className="text-sm">İş Faturalı</Label>
+                                  </div>
+                                  {inlineIsInvoiced && (
+                                    <div className="flex items-center gap-2">
+                                      <Label className="text-sm">KDV:</Label>
+                                      <Select value={String(inlineVatRate)} onValueChange={(v) => setInlineVatRate(Number(v))}>
+                                        <SelectTrigger className="w-20 h-8" data-testid="select-inline-vat-rate">
+                                          <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          {vatRateEnum.map((rate) => (
+                                            <SelectItem key={rate} value={String(rate)}>%{rate}</SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="rounded-md border bg-background">
+                                <Table>
+                                  <TableHeader>
+                                    <TableRow>
+                                      <TableHead className="w-12">No</TableHead>
+                                      <TableHead>İş Kalemi</TableHead>
+                                      <TableHead className="w-20">Birim</TableHead>
+                                      <TableHead className="w-24">Miktar</TableHead>
+                                      <TableHead className="w-28">B. Fiyat (TL)</TableHead>
+                                      <TableHead className="w-28">Tutar (TL)</TableHead>
+                                      <TableHead className="w-10"></TableHead>
+                                    </TableRow>
+                                  </TableHeader>
+                                  <TableBody>
+                                    {inlineLineItems.length === 0 ? (
+                                      <TableRow>
+                                        <TableCell colSpan={7} className="text-center text-muted-foreground py-4">
+                                          Henüz iş kalemi eklenmedi
+                                        </TableCell>
+                                      </TableRow>
+                                    ) : (
+                                      inlineLineItems.map((item, index) => (
+                                        <TableRow key={index}>
+                                          <TableCell className="font-mono text-sm">{item.sequenceNo}</TableCell>
+                                          <TableCell>
+                                            <Input
+                                              value={item.itemName}
+                                              onChange={(e) => updateInlineLineItem(index, "itemName", e.target.value)}
+                                              placeholder="İş kalemi adı"
+                                              className="h-8"
+                                              data-testid={`input-inline-line-item-name-${index}`}
+                                            />
+                                          </TableCell>
+                                          <TableCell>
+                                            <Select value={item.unit} onValueChange={(v) => updateInlineLineItem(index, "unit", v)}>
+                                              <SelectTrigger className="h-8 w-full" data-testid={`select-inline-line-item-unit-${index}`}>
+                                                <SelectValue />
+                                              </SelectTrigger>
+                                              <SelectContent>
+                                                {unitOptions.map((unit) => (
+                                                  <SelectItem key={unit} value={unit}>{unit}</SelectItem>
+                                                ))}
+                                              </SelectContent>
+                                            </Select>
+                                          </TableCell>
+                                          <TableCell>
+                                            <Input
+                                              type="number"
+                                              step="0.001"
+                                              value={item.quantity}
+                                              onChange={(e) => updateInlineLineItem(index, "quantity", e.target.value)}
+                                              placeholder="0"
+                                              className="h-8"
+                                              data-testid={`input-inline-line-item-qty-${index}`}
+                                            />
+                                          </TableCell>
+                                          <TableCell>
+                                            <Input
+                                              type="number"
+                                              step="0.01"
+                                              value={item.unitPrice}
+                                              onChange={(e) => updateInlineLineItem(index, "unitPrice", e.target.value)}
+                                              placeholder="0,00"
+                                              className="h-8"
+                                              data-testid={`input-inline-line-item-price-${index}`}
+                                            />
+                                          </TableCell>
+                                          <TableCell className="font-mono text-right text-sm">
+                                            {Number(item.total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                                          </TableCell>
+                                          <TableCell>
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="icon"
+                                              onClick={() => removeInlineLineItem(index)}
+                                              data-testid={`button-remove-inline-line-item-${index}`}
+                                            >
+                                              <X className="h-4 w-4 text-destructive" />
+                                            </Button>
+                                          </TableCell>
+                                        </TableRow>
+                                      ))
+                                    )}
+                                  </TableBody>
+                                </Table>
+                              </div>
+
+                              <Button type="button" variant="outline" size="sm" onClick={addInlineLineItem} data-testid="button-add-inline-line-item">
+                                <Plus className="h-4 w-4 mr-2" />
+                                İş Kalemi Ekle
+                              </Button>
+
+                              <div className="flex flex-col items-end gap-1 pt-3 border-t">
+                                <div className="flex items-center gap-4 text-sm">
+                                  <span className="text-muted-foreground">Toplam Tutar:</span>
+                                  <span className="font-mono font-semibold w-28 text-right">
+                                    {inlineLineItemCalc.subtotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
+                                  </span>
+                                </div>
+                                {inlineIsInvoiced && (
+                                  <>
+                                    <div className="flex items-center gap-4 text-sm">
+                                      <span className="text-muted-foreground">KDV (%{inlineVatRate}):</span>
+                                      <span className="font-mono font-semibold w-28 text-right">
+                                        {inlineLineItemCalc.vatAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-4 text-sm font-bold">
+                                      <span>Genel Toplam:</span>
+                                      <span className="font-mono w-28 text-right">
+                                        {inlineLineItemCalc.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
+                                      </span>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           )}
 

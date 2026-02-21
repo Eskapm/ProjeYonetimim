@@ -84,7 +84,7 @@ export default function Contracts() {
   const [deleteContractId, setDeleteContractId] = useState<string | null>(null);
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
-  const { activeProjectId } = useProjectContext();
+  const { activeProjectId, setActiveProjectId } = useProjectContext();
 
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [isInvoiced, setIsInvoiced] = useState(false);
