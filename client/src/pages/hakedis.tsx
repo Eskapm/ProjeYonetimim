@@ -804,12 +804,12 @@ export default function Hakedis() {
     <div className="space-y-6">
       <PrintHeader documentTitle="HAKEDİŞ LİSTESİ" />
       
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Hakediş</h1>
+          <h1 className="text-xl sm:text-3xl font-bold">Hakediş</h1>
           <p className="text-muted-foreground mt-1">Proje bazlı hakediş ve ödeme yönetimi</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={handleAddPayment} data-testid="button-add-payment">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Hakediş Ekle
@@ -885,7 +885,7 @@ export default function Hakedis() {
               <FileText className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold font-mono whitespace-nowrap" data-testid="text-total-amount">
+              <div className="text-xl sm:text-2xl font-bold font-mono" data-testid="text-total-amount">
                 {summary.totalAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
               </div>
               <p className="text-xs text-muted-foreground mt-1">
@@ -900,7 +900,7 @@ export default function Hakedis() {
               <TrendingUp className="h-4 w-4 text-green-600" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold font-mono text-green-600 whitespace-nowrap" data-testid="text-total-received">
+              <div className="text-xl sm:text-2xl font-bold font-mono text-green-600" data-testid="text-total-received">
                 {summary.totalReceived.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
               </div>
               <p className="text-xs text-muted-foreground mt-1">
@@ -915,7 +915,7 @@ export default function Hakedis() {
               <TrendingDown className="h-4 w-4 text-orange-600" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold font-mono text-orange-600 whitespace-nowrap" data-testid="text-pending-amount">
+              <div className="text-xl sm:text-2xl font-bold font-mono text-orange-600" data-testid="text-pending-amount">
                 {summary.pendingAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
               </div>
               <p className="text-xs text-muted-foreground mt-1">
@@ -955,17 +955,17 @@ export default function Hakedis() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Hakediş No</TableHead>
-                    <TableHead>Proje</TableHead>
-                    <TableHead>Yön</TableHead>
-                    <TableHead>Tarih</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Tutar</TableHead>
-                    <TableHead className="text-right">Müt. %</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Brüt Tutar</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Avans Kesinti</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Net Ödeme</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Tahsil</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Bakiye</TableHead>
-                    <TableHead>Durum</TableHead>
+                    <TableHead className="hidden sm:table-cell">Proje</TableHead>
+                    <TableHead className="hidden sm:table-cell">Yön</TableHead>
+                    <TableHead className="hidden md:table-cell">Tarih</TableHead>
+                    <TableHead className="text-right">Tutar</TableHead>
+                    <TableHead className="hidden lg:table-cell text-right">Müt. %</TableHead>
+                    <TableHead className="hidden lg:table-cell text-right">Brüt Tutar</TableHead>
+                    <TableHead className="hidden lg:table-cell text-right">Avans Kesinti</TableHead>
+                    <TableHead className="hidden md:table-cell text-right">Net Ödeme</TableHead>
+                    <TableHead className="hidden lg:table-cell text-right">Tahsil</TableHead>
+                    <TableHead className="hidden md:table-cell text-right">Bakiye</TableHead>
+                    <TableHead className="hidden sm:table-cell">Durum</TableHead>
                     <TableHead className="text-right no-print">İşlemler</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -983,13 +983,13 @@ export default function Hakedis() {
                     
                     return (
                       <TableRow key={payment.id} data-testid={`row-payment-${payment.id}`}>
-                        <TableCell className="font-medium">{payment.paymentNumber}</TableCell>
-                        <TableCell>
+                        <TableCell className="font-medium text-sm">{payment.paymentNumber}</TableCell>
+                        <TableCell className="hidden sm:table-cell">
                           <Badge variant="outline">
                             {project?.name || "Bilinmiyor"}
                           </Badge>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="hidden sm:table-cell">
                           <Badge 
                             variant={payment.paymentDirection === "Müşteriye" ? "default" : "secondary"}
                             className={payment.paymentDirection === "Müşteriye" ? "bg-green-600" : "bg-orange-600"}
@@ -997,33 +997,33 @@ export default function Hakedis() {
                             {payment.paymentDirection === "Müşteriye" ? "Müşteriye" : "Taşerona"}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-sm whitespace-nowrap">
+                        <TableCell className="hidden md:table-cell text-sm whitespace-nowrap">
                           {formatDate(payment.date as string)}
                         </TableCell>
                         <TableCell className="text-right font-mono text-sm whitespace-nowrap">
                           {amount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm text-muted-foreground">
+                        <TableCell className="hidden lg:table-cell text-right font-mono text-sm text-muted-foreground">
                           {contractorFeeRate > 0 ? `%${contractorFeeRate.toLocaleString("tr-TR", { minimumFractionDigits: 2 })}` : "-"}
                         </TableCell>
-                        <TableCell className="text-right font-mono font-semibold text-sm whitespace-nowrap">
+                        <TableCell className="hidden lg:table-cell text-right font-mono font-semibold text-sm whitespace-nowrap">
                           {grossAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                         </TableCell>
-                        <TableCell className="text-right font-mono text-destructive text-sm whitespace-nowrap">
+                        <TableCell className="hidden lg:table-cell text-right font-mono text-destructive text-sm whitespace-nowrap">
                           {advanceDeduction > 0 ? `-${advanceDeduction.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL` : "-"}
                         </TableCell>
-                        <TableCell className="text-right font-mono font-semibold text-primary text-sm whitespace-nowrap">
+                        <TableCell className="hidden md:table-cell text-right font-mono font-semibold text-sm whitespace-nowrap">
                           {netPayment.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                         </TableCell>
-                        <TableCell className="text-right font-mono text-sm whitespace-nowrap">
+                        <TableCell className="hidden lg:table-cell text-right font-mono text-sm whitespace-nowrap">
                           {receivedAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                         </TableCell>
-                        <TableCell className="text-right font-mono font-semibold text-sm whitespace-nowrap">
+                        <TableCell className="hidden md:table-cell text-right font-mono font-semibold text-sm whitespace-nowrap">
                           <span className={balance > 0 ? "text-orange-600" : balance < 0 ? "text-green-600" : ""}>
                             {balance.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                           </span>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="hidden sm:table-cell">
                           <Badge 
                             variant={
                               payment.status === "Ödendi" ? "default" : 
@@ -1092,7 +1092,7 @@ export default function Hakedis() {
                   <div className="grid grid-cols-3 gap-6 max-w-3xl ml-auto">
                     <div className="text-right">
                       <div className="text-sm text-muted-foreground mb-1">Toplam Hakediş</div>
-                      <div className="text-2xl font-bold whitespace-nowrap">
+                      <div className="text-xl sm:text-2xl font-bold">
                         {summary.totalAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                       </div>
                     </div>

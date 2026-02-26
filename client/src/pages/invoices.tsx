@@ -367,12 +367,12 @@ export default function Invoices() {
     <div className="space-y-6">
       <PrintHeader documentTitle="FATURALAR LİSTESİ" />
       
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Faturalar</h1>
+          <h1 className="text-xl sm:text-3xl font-bold">Faturalar</h1>
           <p className="text-muted-foreground mt-1">Alış ve satış faturaları yönetimi</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={handleAddInvoice} data-testid="button-add-invoice">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Fatura Ekle
@@ -527,53 +527,53 @@ export default function Invoices() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Fatura No</TableHead>
-                    <TableHead>Tür</TableHead>
-                    <TableHead>Tarih</TableHead>
-                    <TableHead>Müşteri/Taşeron</TableHead>
-                    <TableHead>Proje</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Tutar</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">KDV</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Toplam</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Ödenen</TableHead>
-                    <TableHead className="text-right w-[200px] min-w-[200px]">Kalan</TableHead>
-                    <TableHead>Durum</TableHead>
+                    <TableHead className="hidden sm:table-cell">Tür</TableHead>
+                    <TableHead className="hidden sm:table-cell">Tarih</TableHead>
+                    <TableHead className="hidden md:table-cell">Müşteri/Taşeron</TableHead>
+                    <TableHead className="hidden lg:table-cell">Proje</TableHead>
+                    <TableHead className="hidden md:table-cell text-right">Tutar</TableHead>
+                    <TableHead className="hidden lg:table-cell text-right">KDV</TableHead>
+                    <TableHead className="text-right">Toplam</TableHead>
+                    <TableHead className="hidden md:table-cell text-right">Ödenen</TableHead>
+                    <TableHead className="hidden md:table-cell text-right">Kalan</TableHead>
+                    <TableHead className="hidden sm:table-cell">Durum</TableHead>
                     <TableHead className="text-right">İşlemler</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredInvoices.map((invoice) => (
                     <TableRow key={invoice.id} data-testid={`row-invoice-${invoice.id}`}>
-                      <TableCell className="font-medium">{invoice.invoiceNumber}</TableCell>
-                      <TableCell>
+                      <TableCell className="font-medium text-sm">{invoice.invoiceNumber}</TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <Badge variant={invoice.type === "Satış" ? "default" : "secondary"}>
                           {invoice.type}
                         </Badge>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">
+                      <TableCell className="hidden sm:table-cell whitespace-nowrap text-sm">
                         {formatDate(invoice.date as string)}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden md:table-cell text-sm">
                         {invoice.type === "Satış" ? invoice.customerName : invoice.subcontractorName}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
                         {invoice.projectName || "-"}
                       </TableCell>
-                      <TableCell className="text-right font-mono whitespace-nowrap">
+                      <TableCell className="hidden md:table-cell text-right font-mono text-sm whitespace-nowrap">
                         {parseFloat(invoice.subtotal).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
-                      <TableCell className="text-right font-mono whitespace-nowrap">
+                      <TableCell className="hidden lg:table-cell text-right font-mono text-sm whitespace-nowrap">
                         {parseFloat(invoice.taxAmount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
-                      <TableCell className="text-right font-mono font-semibold whitespace-nowrap">
+                      <TableCell className="text-right font-mono font-semibold text-sm whitespace-nowrap">
                         {parseFloat(invoice.total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
-                      <TableCell className="text-right font-mono text-green-600 dark:text-green-400 whitespace-nowrap">
+                      <TableCell className="hidden md:table-cell text-right font-mono text-sm text-green-600 dark:text-green-400 whitespace-nowrap">
                         {parseFloat(invoice.paidAmount || "0").toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
-                      <TableCell className="text-right font-mono text-orange-600 dark:text-orange-400 whitespace-nowrap">
+                      <TableCell className="hidden md:table-cell text-right font-mono text-sm text-orange-600 dark:text-orange-400 whitespace-nowrap">
                         {(parseFloat(invoice.total) - parseFloat(invoice.paidAmount || "0")).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <Badge variant={getStatusBadgeVariant(invoice.status)}>
                           {invoice.status}
                         </Badge>

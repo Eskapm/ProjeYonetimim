@@ -246,12 +246,12 @@ export default function Customers() {
     <div className="space-y-6">
       <PrintHeader documentTitle="MÜŞTERİLER LİSTESİ" />
       
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Müşteriler</h1>
+          <h1 className="text-xl sm:text-3xl font-bold">Müşteriler</h1>
           <p className="text-muted-foreground mt-1">Müşteri bilgilerini görüntüleyin ve yönetin</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={handleAddNew} data-testid="button-add-customer">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Müşteri Ekle

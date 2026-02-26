@@ -901,15 +901,15 @@ export default function Reports() {
     <div className="space-y-6">
       <PrintHeader documentTitle="RAPORLAR" />
       
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Raporlar</h1>
+          <h1 className="text-xl sm:text-3xl font-bold">Raporlar</h1>
           <p className="text-muted-foreground mt-1">Detaylı analiz ve raporlama</p>
           {selectedProjectId !== "all" && (
             <p className="text-sm text-primary mt-1">Aktif Filtre: {selectedProjectName}</p>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <PrintButton />
         </div>
       </div>
@@ -2358,9 +2358,9 @@ export default function Reports() {
                           <TableRow>
                             <TableHead>Proje Adı</TableHead>
                             <TableHead className="text-right">Hakediş Sayısı</TableHead>
-                            <TableHead className="text-right w-[200px] min-w-[200px]">Toplam Tutar</TableHead>
-                            <TableHead className="text-right w-[200px] min-w-[200px]">Alınan</TableHead>
-                            <TableHead className="text-right w-[200px] min-w-[200px]">Kalan</TableHead>
+                            <TableHead className="text-right">Toplam Tutar</TableHead>
+                            <TableHead className="hidden sm:table-cell text-right">Alınan</TableHead>
+                            <TableHead className="hidden sm:table-cell text-right">Kalan</TableHead>
                             <TableHead className="text-right">Tamamlanma</TableHead>
                           </TableRow>
                         </TableHeader>
@@ -2381,13 +2381,13 @@ export default function Reports() {
                               >
                                 <TableCell className="font-medium">{project.name}</TableCell>
                                 <TableCell className="text-right">{projectPayments.length}</TableCell>
-                                <TableCell className="text-right font-mono">
+                                <TableCell className="text-right font-mono text-sm whitespace-nowrap">
                                   {totalAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                                 </TableCell>
-                                <TableCell className="text-right font-mono">
+                                <TableCell className="hidden sm:table-cell text-right font-mono text-sm whitespace-nowrap">
                                   {totalReceived.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                                 </TableCell>
-                                <TableCell className="text-right font-mono">
+                                <TableCell className="hidden sm:table-cell text-right font-mono text-sm whitespace-nowrap">
                                   {remaining.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                                 </TableCell>
                                 <TableCell className="text-right">

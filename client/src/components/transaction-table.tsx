@@ -132,19 +132,19 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
         <Table className="w-full print:w-full print:m-0 print:p-0">
           <TableHeader className="print:display-table-header-group">
             <TableRow className="print:page-break-inside-avoid">
-              <TableHead className="w-[60px] min-w-[60px] text-center print:w-[50px] print:min-w-[50px]">Sıra No</TableHead>
-              <TableHead className="w-[110px] min-w-[110px] print:w-[80px] print:min-w-[80px]">Tarih</TableHead>
-              <TableHead className="print:w-[80px] print:min-w-[80px]">Proje</TableHead>
+              <TableHead className="hidden sm:table-cell w-[60px] min-w-[60px] text-center print:w-[50px] print:min-w-[50px]">Sıra No</TableHead>
+              <TableHead className="w-[90px] min-w-[90px] print:w-[80px] print:min-w-[80px]">Tarih</TableHead>
+              <TableHead className="hidden sm:table-cell print:w-[80px] print:min-w-[80px]">Proje</TableHead>
               <TableHead className="print:w-[60px] print:min-w-[60px]">Tür</TableHead>
-              <TableHead className="print-hidden">Türü</TableHead>
-              <TableHead className="print-hidden">Ödeme Yöntemi</TableHead>
-              <TableHead className="print-hidden">Fatura No</TableHead>
-              <TableHead className="print-hidden">Kimden/Kime</TableHead>
-              <TableHead className="print:w-[70px] print:min-w-[70px]">İş Grubu</TableHead>
-              <TableHead className="print:w-[70px] print:min-w-[70px]">Rayiç Grubu</TableHead>
-              <TableHead className="print:w-[100px] print:min-w-[100px]">Açıklama</TableHead>
-              <TableHead className="text-center print:w-[50px] print:min-w-[50px]">Hakedişe Dahil</TableHead>
-              <TableHead className="text-right w-[200px] min-w-[200px] print:w-[90px] print:min-w-[90px]">Tutar</TableHead>
+              <TableHead className="hidden lg:table-cell print-hidden">Türü</TableHead>
+              <TableHead className="hidden lg:table-cell print-hidden">Ödeme Yöntemi</TableHead>
+              <TableHead className="hidden xl:table-cell print-hidden">Fatura No</TableHead>
+              <TableHead className="hidden lg:table-cell print-hidden">Kimden/Kime</TableHead>
+              <TableHead className="hidden xl:table-cell print:w-[70px] print:min-w-[70px]">İş Grubu</TableHead>
+              <TableHead className="hidden xl:table-cell print:w-[70px] print:min-w-[70px]">Rayiç Grubu</TableHead>
+              <TableHead className="hidden md:table-cell print:w-[100px] print:min-w-[100px]">Açıklama</TableHead>
+              <TableHead className="hidden md:table-cell text-center print:w-[50px] print:min-w-[50px]">Hakedişe Dahil</TableHead>
+              <TableHead className="text-right print:w-[90px] print:min-w-[90px]">Tutar</TableHead>
               <TableHead className="text-right print-hidden">İşlemler</TableHead>
             </TableRow>
           </TableHeader>
@@ -164,9 +164,9 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                     data-testid={`row-transaction-${transaction.id}`}
                     className="print-hidden"
                   >
-                    <TableCell className="text-center font-medium text-muted-foreground">{index + 1}</TableCell>
-                    <TableCell className="font-medium whitespace-nowrap">{formatDate(transaction.date)}</TableCell>
-                    <TableCell>{transaction.projectName}</TableCell>
+                    <TableCell className="hidden sm:table-cell text-center font-medium text-muted-foreground">{index + 1}</TableCell>
+                    <TableCell className="font-medium whitespace-nowrap text-sm">{formatDate(transaction.date)}</TableCell>
+                    <TableCell className="hidden sm:table-cell">{transaction.projectName}</TableCell>
                     <TableCell>
                       <Badge
                         className={
@@ -178,35 +178,35 @@ export function TransactionTable({ transactions, onEdit, onDelete }: Transaction
                         {transaction.type}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-sm">
+                    <TableCell className="hidden lg:table-cell text-sm">
                       {transaction.type === "Gelir" 
                         ? (transaction.incomeKind || "-") 
                         : (transaction.expenseKind || "-")}
                     </TableCell>
-                    <TableCell className="text-sm">
+                    <TableCell className="hidden lg:table-cell text-sm">
                       {transaction.paymentMethod || "-"}
                     </TableCell>
-                    <TableCell className="text-sm">
+                    <TableCell className="hidden xl:table-cell text-sm">
                       {transaction.invoiceNumber || "-"}
                     </TableCell>
-                    <TableCell className="text-sm">
+                    <TableCell className="hidden lg:table-cell text-sm">
                       {transaction.type === "Gelir" 
                         ? (transaction.customerName || "-") 
                         : (transaction.subcontractorName || "-")}
                     </TableCell>
-                    <TableCell className="text-sm">{transaction.isGrubu || "-"}</TableCell>
-                    <TableCell className="text-sm">{transaction.rayicGrubu || "-"}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">
+                    <TableCell className="hidden xl:table-cell text-sm">{transaction.isGrubu || "-"}</TableCell>
+                    <TableCell className="hidden xl:table-cell text-sm">{transaction.rayicGrubu || "-"}</TableCell>
+                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground max-w-[200px] truncate">
                       {transaction.description || '-'}
                     </TableCell>
-                    <TableCell className="text-center" data-testid={`text-progress-payment-status-${transaction.id}`}>
+                    <TableCell className="hidden md:table-cell text-center" data-testid={`text-progress-payment-status-${transaction.id}`}>
                       {transaction.progressPaymentId ? (
                         <Check className="h-5 w-5 text-green-600 dark:text-green-400 mx-auto" />
                       ) : (
                         <X className="h-5 w-5 text-muted-foreground mx-auto" />
                       )}
                     </TableCell>
-                    <TableCell className="text-right font-mono font-semibold whitespace-nowrap">
+                    <TableCell className="text-right font-mono font-semibold whitespace-nowrap text-sm">
                       {formatCurrency(transaction.amount)}
                     </TableCell>
                     <TableCell className="text-right">

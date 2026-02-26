@@ -605,9 +605,9 @@ export default function Contracts() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Sözleşme Yönetimi</h1>
+          <h1 className="text-xl sm:text-3xl font-bold">Sözleşme Yönetimi</h1>
           <p className="text-muted-foreground">Proje sözleşmelerini yönetin</p>
         </div>
         <Button onClick={() => handleAddContract()} data-testid="button-add-contract">

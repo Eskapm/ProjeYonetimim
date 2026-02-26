@@ -278,7 +278,7 @@ export default function Dashboard() {
       
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Ana Sayfa</h1>
+          <h1 className="text-xl sm:text-3xl font-bold">Ana Sayfa</h1>
           <p className="text-muted-foreground mt-1">Proje genel görünümü ve özet bilgiler</p>
         </div>
         <div className="flex items-center gap-2">
