@@ -423,7 +423,7 @@ export default function SiteDiary() {
     <div className="space-y-6">
       <PrintHeader documentTitle="ŞANTİYE DEFTERİ" />
       
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
           {returnToProject && (
             <Button variant="ghost" size="icon" onClick={handleBack} data-testid="button-back">
@@ -431,11 +431,11 @@ export default function SiteDiary() {
             </Button>
           )}
           <div>
-            <h1 className="text-xl sm:text-3xl font-bold">Şantiye Defteri</h1>
+            <h1 className="text-3xl font-bold">Şantiye Defteri</h1>
             <p className="text-muted-foreground mt-1">Günlük şantiye raporları ve çalışma kayıtları</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <Button onClick={handleAddEntry} data-testid="button-add-diary-entry">
             <Plus className="h-4 w-4 mr-2" />
             Yeni Kayıt Ekle

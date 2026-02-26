@@ -353,9 +353,9 @@ export default function Documents() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl sm:text-3xl font-bold">Döküman Yönetimi</h1>
+          <h1 className="text-3xl font-bold">Döküman Yönetimi</h1>
           <p className="text-muted-foreground">Proje dökümanlarını yönetin</p>
         </div>
         <Button onClick={handleAddDocument} data-testid="button-add-document">

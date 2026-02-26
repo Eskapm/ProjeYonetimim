@@ -134,26 +134,26 @@ function AppContent() {
           <div className="flex h-screen w-full">
             <AppSidebar />
             <div className="flex flex-col flex-1 overflow-hidden">
-              <header className="flex items-center justify-between p-2 sm:p-4 border-b border-border">
-                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                  <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
-                  <div className="flex items-center gap-2 min-w-0">
+              <header className="flex items-center justify-between p-4 border-b border-border">
+                <div className="flex items-center gap-3">
+                  <SidebarTrigger data-testid="button-sidebar-toggle" />
+                  <div className="flex items-center gap-2">
                     <img
                       src={logoUrl}
                       alt="ESKA"
-                      className="h-8 sm:h-10 w-auto object-contain shrink-0"
+                      className="h-10 w-auto object-contain"
                     />
-                    <span className="text-xs font-medium hidden sm:inline truncate">
+                    <span className="text-xs font-medium">
                       İnşaat Proje Yönetim Sistemi
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+                <div className="flex items-center gap-2">
                   <ThemeToggle />
                   <LogoutButton />
                 </div>
               </header>
-              <main className="flex-1 overflow-auto p-3 sm:p-6 bg-background print:pt-28 print:pb-20">
+              <main className="flex-1 overflow-auto p-6 bg-background print:pt-28 print:pb-20">
                 <Router />
               </main>
             </div>

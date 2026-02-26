@@ -266,12 +266,12 @@ export default function BudgetPage() {
     <div className="container mx-auto p-6 space-y-6">
       <PrintHeader documentTitle="BÜTÇE-KEŞİF RAPORU" />
       
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 no-print">
+      <div className="flex items-center justify-between no-print">
         <div>
-          <h1 className="text-xl sm:text-3xl font-bold">Bütçe-Keşif</h1>
+          <h1 className="text-3xl font-bold">Bütçe-Keşif</h1>
           <p className="text-muted-foreground">Proje bütçelerini yönetin ve gerçekleşen maliyetleri takip edin</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex gap-2">
           <Dialog open={isDialogOpen} onOpenChange={handleDialogClose}>
             <DialogTrigger asChild>
               <Button data-testid="button-add-budget-item" className="no-print">
@@ -591,7 +591,7 @@ export default function BudgetPage() {
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-xl sm:text-2xl font-bold" data-testid="text-total-budget">{formatCurrency(summary.totalBudget)}</div>
+            <div className="text-2xl font-bold whitespace-nowrap" data-testid="text-total-budget">{formatCurrency(summary.totalBudget)}</div>
             <p className="text-xs text-muted-foreground">{summary.totalItems} kalem</p>
           </CardContent>
         </Card>
@@ -602,7 +602,7 @@ export default function BudgetPage() {
             <BarChart3 className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-xl sm:text-2xl font-bold" data-testid="text-total-actual">{formatCurrency(summary.totalActual)}</div>
+            <div className="text-2xl font-bold whitespace-nowrap" data-testid="text-total-actual">{formatCurrency(summary.totalActual)}</div>
             <p className="text-xs text-muted-foreground">Toplam harcama</p>
           </CardContent>
         </Card>
@@ -830,7 +830,7 @@ export default function BudgetPage() {
                   <div className="grid grid-cols-3 gap-6 max-w-3xl ml-auto">
                     <div className="text-right">
                       <div className="text-sm text-muted-foreground mb-1">Toplam Bütçe</div>
-                      <div className="text-xl sm:text-2xl font-bold">
+                      <div className="text-2xl font-bold whitespace-nowrap">
                         {summary.totalBudget.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} TL
                       </div>
                     </div>

@@ -380,11 +380,11 @@ export default function Transactions() {
     <div className="space-y-6">
       <PrintHeader documentTitle="İŞLEMLER RAPORU" />
       
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl sm:text-3xl font-bold">Gelir & Gider İşlemleri</h1>
+          <h1 className="text-3xl font-bold">Gelir & Gider İşlemleri</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <Button onClick={handleAddTransaction} data-testid="button-add-transaction">
             <Plus className="h-4 w-4 mr-2" />
             Yeni İşlem Ekle
