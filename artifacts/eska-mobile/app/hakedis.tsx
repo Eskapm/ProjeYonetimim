@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Customer, ProgressPayment, Project, Subcontractor } from "@/lib/types";
@@ -23,6 +24,7 @@ function formatCurrency(amount: number) {
 export default function HakedisScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ProgressPayment | null>(null);
   const [form, setForm] = useState<Partial<ProgressPayment>>(EMPTY);
@@ -55,7 +57,7 @@ export default function HakedisScreen() {
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Onaylama başarısız."),
   });
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (p: ProgressPayment) => { setEditing(p); setForm({ ...p }); setShowForm(true); };
   const confirmDelete = (p: ProgressPayment) => {
     Alert.alert("Sil", `Hakediş #${p.paymentNumber ?? p.id} silinsin mi?`, [

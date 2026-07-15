@@ -22,6 +22,7 @@ import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuth } from "@/context/AuthContext";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Customer, Project, Transaction } from "@/lib/types";
@@ -63,7 +64,7 @@ export default function HomeScreen() {
   const qc = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<Tab>("projects");
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const { activeProjectId, setActiveProjectId } = useProjectContext();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
@@ -128,7 +129,7 @@ export default function HomeScreen() {
     },
   });
 
-  const activeProject = (projects ?? []).find((p) => p.id === activeProjectId);
+  const activeProject = (projects ?? []).find((p) => String(p.id) === activeProjectId);
   const totalProjects = projects?.length ?? 0;
   const activeCount = (projects ?? []).filter((p) => p.status === "Devam Ediyor").length;
   const completedCount = (projects ?? []).filter((p) => p.status === "Tamamlandı").length;

@@ -8,6 +8,7 @@ import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Project, Task } from "@/lib/types";
@@ -31,6 +32,7 @@ type FilterType = "Tümü" | "Beklemede" | "Devam Ediyor" | "Tamamlandı";
 export default function WorkScheduleScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [filter, setFilter] = useState<FilterType>("Tümü");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -57,7 +59,7 @@ export default function WorkScheduleScreen() {
 
   const filtered = (data ?? []).filter((t) => filter === "Tümü" || t.status === filter);
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (t: Task) => { setEditing(t); setForm({ ...t }); setShowForm(true); };
   const confirmDelete = (t: Task) => {
     Alert.alert("Sil", `"${t.title}" silinsin mi?`, [

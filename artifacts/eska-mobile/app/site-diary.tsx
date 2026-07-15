@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Project, SiteDiaryEntry } from "@/lib/types";
@@ -25,6 +26,7 @@ const WEATHER_LABEL: Record<string, string> = { sunny: "Güneşli", cloudy: "Bul
 export default function SiteDiaryScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<SiteDiaryEntry | null>(null);
   const [form, setForm] = useState<Partial<SiteDiaryEntry>>(EMPTY);
@@ -47,7 +49,7 @@ export default function SiteDiaryScreen() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["site-diary"] }),
   });
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (e: SiteDiaryEntry) => { setEditing(e); setForm({ ...e }); setShowForm(true); };
   const confirmDelete = (e: SiteDiaryEntry) => {
     Alert.alert("Sil", `${e.date} tarihli kaydı silmek istiyor musunuz?`, [

@@ -1,10 +1,11 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   FlatList,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -16,9 +17,10 @@ import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
-import { Project, Transaction } from "@/lib/types";
+import { Transaction } from "@/lib/types";
 
 const EMPTY: Partial<Transaction> = {
   type: "Gider",
@@ -48,7 +50,13 @@ function formatCurrency(amount: number) {
 export default function TransactionsScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId, setActiveProjectId, projects: ctxProjects } = useProjectContext();
   const [filter, setFilter] = useState<"Tümü" | "Gelir" | "Gider">("Tümü");
+  const [projectFilter, setProjectFilter] = useState<string>(activeProjectId ?? "");
+
+  useEffect(() => {
+    setProjectFilter(activeProjectId ?? "");
+  }, [activeProjectId]);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [form, setForm] = useState<Partial<Transaction>>(EMPTY);
@@ -57,14 +65,13 @@ export default function TransactionsScreen() {
     queryKey: ["transactions"],
     queryFn: () => api.get<Transaction[]>("/transactions"),
   });
-  const { data: projects } = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => api.get<Project[]>("/projects"),
-  });
-
-  const projectOptions = [
+  const projectFilterOptions = [
+    { label: "Tüm Projeler", value: "" },
+    ...(ctxProjects ?? []).map((p) => ({ label: p.name, value: String(p.id) })),
+  ];
+  const formProjectOptions = [
     { label: "Proje Seçin", value: "" },
-    ...(projects ?? []).map((p) => ({ label: p.name, value: String(p.id) })),
+    ...(ctxProjects ?? []).map((p) => ({ label: p.name, value: String(p.id) })),
   ];
 
   const createMutation = useMutation({
@@ -83,11 +90,14 @@ export default function TransactionsScreen() {
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Silme başarısız."),
   });
 
-  const filtered = (data ?? []).filter((t) => filter === "Tümü" || t.type === filter);
+  const filtered = (data ?? []).filter(
+    (t) => (filter === "Tümü" || t.type === filter) &&
+           (!projectFilter || String(t.projectId) === projectFilter)
+  );
   const totalIncome = (data ?? []).filter((t) => t.type === "Gelir").reduce((s, t) => s + parseFloat(t.amount ?? "0"), 0);
   const totalExpense = (data ?? []).filter((t) => t.type === "Gider").reduce((s, t) => s + parseFloat(t.amount ?? "0"), 0);
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: projectFilter || undefined }); setShowForm(true); };
   const openEdit = (tx: Transaction) => { setEditing(tx); setForm({ ...tx }); setShowForm(true); };
   const confirmDelete = (tx: Transaction) => {
     Alert.alert("Sil", `"${tx.description}" işlemini silmek istiyor musunuz?`, [
@@ -121,14 +131,29 @@ export default function TransactionsScreen() {
         </View>
       </View>
 
-      {/* Filter */}
+      {/* Type Filter */}
       <View style={[styles.filterRow, { borderBottomColor: colors.border }]}>
         {FILTER_OPTIONS.map((f) => (
           <TouchableOpacity key={f} style={[styles.filterBtn, filter === f && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]} onPress={() => setFilter(f)}>
-            <Text style={[styles.filterText, { color: filter === f ? colors.primary : colors.mutedForeground, fontWeight: filter === f ? "600" : "400" }]}>{f === "Tümü" ? "Tümü" : f}</Text>
+            <Text style={[styles.filterText, { color: filter === f ? colors.primary : colors.mutedForeground, fontWeight: filter === f ? "600" : "400" }]}>{f}</Text>
           </TouchableOpacity>
         ))}
       </View>
+
+      {/* Project Filter */}
+      {(ctxProjects ?? []).length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.projectFilterRow, { borderBottomColor: colors.border }]} contentContainerStyle={styles.projectFilterContent}>
+          {projectFilterOptions.map((p) => (
+            <TouchableOpacity
+              key={p.value}
+              onPress={() => { setProjectFilter(p.value); setActiveProjectId(p.value || null); }}
+              style={[styles.projectChip, { borderColor: projectFilter === p.value ? colors.primary : colors.border, backgroundColor: projectFilter === p.value ? colors.primary + "18" : "transparent" }]}
+            >
+              <Text style={[styles.projectChipText, { color: projectFilter === p.value ? colors.primary : colors.mutedForeground }]} numberOfLines={1}>{p.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
 
       <FlatList
         data={filtered}
@@ -182,7 +207,7 @@ export default function TransactionsScreen() {
         <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} placeholder="İşlem açıklaması" multiline />
         <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? "Nakit"} options={METHOD_OPTIONS} onSelect={(v) => setForm({ ...form, paymentMethod: v })} />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={formProjectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
       </FormSheet>
     </View>
   );
@@ -197,6 +222,10 @@ const styles = StyleSheet.create({
   filterRow: { flexDirection: "row", paddingHorizontal: 16, borderBottomWidth: 1 },
   filterBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: "transparent" },
   filterText: { fontSize: 14 },
+  projectFilterRow: { maxHeight: 46, borderBottomWidth: 1 },
+  projectFilterContent: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  projectChip: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20, borderWidth: 1 },
+  projectChipText: { fontSize: 12 },
   list: { padding: 16, paddingTop: 8, paddingBottom: 120 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   typeIcon: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },

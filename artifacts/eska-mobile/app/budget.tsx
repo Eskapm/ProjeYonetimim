@@ -1,12 +1,13 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { BudgetItem, Project } from "@/lib/types";
@@ -35,7 +36,12 @@ function formatCurrency(amount: number) {
 export default function BudgetScreen() {
   const colors = useColors();
   const qc = useQueryClient();
-  const [selectedProject, setSelectedProject] = useState<string>("");
+  const { activeProjectId, setActiveProjectId } = useProjectContext();
+  const [selectedProject, setSelectedProject] = useState<string>(activeProjectId ?? "");
+
+  useEffect(() => {
+    setSelectedProject(activeProjectId ?? "");
+  }, [activeProjectId]);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<BudgetItem | null>(null);
   const [form, setForm] = useState<Partial<BudgetItem>>(EMPTY);
@@ -94,7 +100,7 @@ export default function BudgetScreen() {
       <View style={[styles.projectFilter, { borderBottomColor: colors.border }]}>
         <Feather name="filter" size={14} color={colors.mutedForeground} />
         {projectOptions.map((p) => (
-          <TouchableOpacity key={p.value} onPress={() => setSelectedProject(p.value)} style={[styles.filterChip, selectedProject === p.value && { backgroundColor: colors.primary + "20", borderColor: colors.primary }, { borderRadius: 20, borderColor: colors.border }]}>
+          <TouchableOpacity key={p.value} onPress={() => { setSelectedProject(p.value); setActiveProjectId(p.value || null); }} style={[styles.filterChip, selectedProject === p.value && { backgroundColor: colors.primary + "20", borderColor: colors.primary }, { borderRadius: 20, borderColor: colors.border }]}>
             <Text style={[styles.filterChipText, { color: selectedProject === p.value ? colors.primary : colors.mutedForeground }]} numberOfLines={1}>{p.label}</Text>
           </TouchableOpacity>
         ))}

@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Project, TimesheetEntry } from "@/lib/types";
@@ -16,6 +17,7 @@ const EMPTY: Partial<TimesheetEntry> = { date: new Date().toISOString().split("T
 export default function TimesheetScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<TimesheetEntry | null>(null);
   const [form, setForm] = useState<Partial<TimesheetEntry>>(EMPTY);
@@ -38,7 +40,7 @@ export default function TimesheetScreen() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["timesheets"] }),
   });
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (e: TimesheetEntry) => { setEditing(e); setForm({ ...e }); setShowForm(true); };
   const confirmDelete = (e: TimesheetEntry) => {
     Alert.alert("Sil", `${e.workerName} - ${e.date} kaydı silinsin mi?`, [

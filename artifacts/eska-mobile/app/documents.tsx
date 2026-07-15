@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Document, Project } from "@/lib/types";
@@ -32,6 +33,7 @@ const CATEGORY_COLOR: Record<string, string> = {
 export default function DocumentsScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Document | null>(null);
@@ -57,7 +59,7 @@ export default function DocumentsScreen() {
 
   const filtered = (data ?? []).filter((d) => `${d.name} ${d.category ?? ""} ${d.description ?? ""}`.toLowerCase().includes(search.toLowerCase()));
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (d: Document) => { setEditing(d); setForm({ ...d }); setShowForm(true); };
   const confirmDelete = (d: Document) => {
     Alert.alert("Sil", `"${d.name}" silinsin mi?`, [

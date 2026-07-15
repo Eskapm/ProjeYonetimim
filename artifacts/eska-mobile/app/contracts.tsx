@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Contract, Customer, Project, Subcontractor } from "@/lib/types";
@@ -24,6 +25,7 @@ function formatCurrency(amount: number) {
 export default function ContractsScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Contract | null>(null);
   const [form, setForm] = useState<Partial<Contract>>(EMPTY);
@@ -51,7 +53,7 @@ export default function ContractsScreen() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["contracts"] }),
   });
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (c: Contract) => { setEditing(c); setForm({ ...c }); setShowForm(true); };
   const confirmDelete = (c: Contract) => {
     Alert.alert("Sil", `"${c.title}" silinsin mi?`, [

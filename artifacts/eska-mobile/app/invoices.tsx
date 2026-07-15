@@ -8,6 +8,7 @@ import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Customer, Invoice, Project, Subcontractor } from "@/lib/types";
@@ -25,6 +26,7 @@ function formatCurrency(amount: number) {
 export default function InvoicesScreen() {
   const colors = useColors();
   const qc = useQueryClient();
+  const { activeProjectId } = useProjectContext();
   const [filter, setFilter] = useState<FilterType>("Tümü");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Invoice | null>(null);
@@ -56,7 +58,7 @@ export default function InvoicesScreen() {
   const totalPurchase = (data ?? []).filter((i) => i.type === "Alış").reduce((s, i) => s + parseFloat(i.total ?? "0"), 0);
   const unpaid = (data ?? []).filter((i) => i.status === "Ödenmedi").length;
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
   const openEdit = (i: Invoice) => { setEditing(i); setForm({ ...i }); setShowForm(true); };
   const confirmDelete = (i: Invoice) => {
     Alert.alert("Sil", `"${i.invoiceNumber ?? i.description}" silinsin mi?`, [
