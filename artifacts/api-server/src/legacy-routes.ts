@@ -1,0 +1,2638 @@
+import type { Express, Request, Response, NextFunction } from "express";
+import express from "express";
+import { createServer, type Server } from "http";
+import { storage } from "./storage";
+import { setupAuth } from "./auth";
+import { insertProjectSchema, insertCustomerSchema, insertCustomerBaseSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions, insertCustomTypeSchema } from "@workspace/db";
+import { ZodError } from "zod";
+import { sendInvitationEmail } from "./email";
+import { nanoid } from "nanoid";
+import { DEMO_LIMITS, getDemoLimitMessage, type DemoLimitKey } from "./shared/demoLimits";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+const uploadDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const fileStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const ext = path.extname(file.originalname);
+    cb(null, uniqueSuffix + ext);
+  },
+});
+
+const upload = multer({
+  storage: fileStorage,
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+// Authentication middleware - Giriş yapmayan kullanıcıları engeller
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  next();
+}
+
+// Admin middleware - Sadece admin kullanıcıları
+function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  const user = req.user as any;
+  if (user.role !== "admin") {
+    return res.status(403).send("Bu işlem için yetkiniz yok");
+  }
+  next();
+}
+
+// Subscriber veya Admin middleware - tüm kullanıcılar için okuma izni, demo dahil
+function requireSubscriber(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  // Demo kullanıcılar dahil tüm giriş yapmış kullanıcılar okuyabilir
+  next();
+}
+
+// Modül erişim kontrolü middleware factory
+type ModuleName = "projects" | "transactions" | "invoices" | "customers" | "subcontractors" | "contracts" | "progressPayments" | "budgetItems" | "siteDiary" | "timesheets" | "tasks" | "documents" | "paymentPlans" | "reports";
+type PermissionAction = "view" | "create" | "edit" | "delete";
+
+function requireModulePermission(moduleName: ModuleName, action: PermissionAction) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).send("Giriş yapmanız gerekiyor");
+    }
+    
+    const user = req.user as any;
+    
+    // Admin her şeyi yapabilir
+    if (user.role === "admin") {
+      return next();
+    }
+    
+    // Organizasyona üye olmayan subscriber/demo kullanıcılar tüm izinlere sahip
+    const membership = await storage.getOrganizationMemberByUser(user.id);
+    if (!membership) {
+      // Demo kullanıcı kontrolü - sadece yazma işlemlerinde
+      if (user.role === "demo" && action !== "view") {
+        return res.status(403).json({ 
+          message: "Demo hesapla bu işlemi yapamazsınız. Tam erişim için abonelik satın alın.",
+          upgradeRequired: true
+        });
+      }
+      return next();
+    }
+    
+    // Organizasyon üyesi için izin kontrolü
+    const rolePermissions = defaultRolePermissions[membership.role as keyof typeof defaultRolePermissions];
+    if (!rolePermissions) {
+      return res.status(403).send("Geçersiz rol");
+    }
+    
+    const modulePermission = rolePermissions[moduleName];
+    if (!modulePermission || !modulePermission[action]) {
+      return res.status(403).send(`Bu modül için ${action === "view" ? "görüntüleme" : action === "create" ? "oluşturma" : action === "edit" ? "düzenleme" : "silme"} yetkiniz yok`);
+    }
+    
+    next();
+  };
+}
+
+// Yazma işlemleri için middleware - demo kullanıcıları tamamen engeller
+function requireWriteAccess(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  const user = req.user as any;
+  if (user.role === "demo") {
+    return res.status(403).json({ 
+      message: "Demo hesapla bu işlemi yapamazsınız. Tam erişim için abonelik satın alın.",
+      upgradeRequired: true
+    });
+  }
+  next();
+}
+
+// Demo kullanıcılar için sınırlı yazma erişimi
+async function requireDemoLimitedWrite(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  const user = req.user as any;
+  // Admin ve subscriber'lar için sınırsız erişim
+  if (user.role === "admin" || user.role === "subscriber") {
+    return next();
+  }
+  // Demo kullanıcılar için izin ver (limit kontrolü route içinde yapılacak)
+  next();
+}
+
+// Demo limit kontrolü yardımcı fonksiyonu
+async function checkDemoLimit(user: any, limitKey: DemoLimitKey, currentCount: number): Promise<{ allowed: boolean; error?: any }> {
+  if (user.role === "admin" || user.role === "subscriber") {
+    return { allowed: true };
+  }
+  
+  const limit = DEMO_LIMITS[limitKey];
+  if (currentCount >= limit) {
+    return {
+      allowed: false,
+      error: {
+        message: getDemoLimitMessage(limitKey),
+        upgradeRequired: true,
+        limitType: limitKey,
+        currentCount,
+        limit
+      }
+    };
+  }
+  return { allowed: true };
+}
+
+// Helper: Hakediş ödemelerini güncelle (linkedProgressPaymentId'ye bağlı gelirlerden)
+async function updateProgressPaymentFromLinkedTransactions(progressPaymentId: string) {
+  try {
+    const progressPayment = await storage.getProgressPayment(progressPaymentId);
+    if (!progressPayment) return;
+    
+    // Bu hakedişe bağlı tüm gelir işlemlerini bul
+    const allTransactions = await storage.getTransactions();
+    const linkedIncomes = allTransactions.filter(
+      t => t.linkedProgressPaymentId === progressPaymentId && t.type === "Gelir"
+    );
+    
+    // Toplam tahsil edilen tutarı hesapla
+    const totalReceived = linkedIncomes.reduce(
+      (sum, t) => sum + parseFloat(t.amount as string || "0"), 
+      0
+    );
+    
+    // Net ödeme tutarını al (hakediş toplam tutarı)
+    const netPayment = parseFloat(progressPayment.netPayment as string || "0");
+    
+    // Durumu belirle
+    let newStatus: "Bekliyor" | "Kısmi Ödendi" | "Ödendi";
+    if (totalReceived <= 0) {
+      newStatus = "Bekliyor";
+    } else if (totalReceived >= netPayment) {
+      newStatus = "Ödendi";
+    } else {
+      newStatus = "Kısmi Ödendi";
+    }
+    
+    // Hakediş güncelle
+    await storage.updateProgressPayment(progressPaymentId, {
+      receivedAmount: totalReceived.toFixed(2),
+      status: newStatus
+    });
+    
+    console.log(`Hakediş ${progressPaymentId} güncellendi: Tahsil=${totalReceived.toFixed(2)}, Durum=${newStatus}`);
+  } catch (error) {
+    console.error("Hakediş ödeme güncellemesi hatası:", error);
+  }
+}
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  // Setup authentication routes: /api/register, /api/login, /api/logout, /api/user
+  setupAuth(app);
+
+  // Serve uploaded files statically
+  app.use("/uploads", express.static(uploadDir));
+
+  // File upload endpoint
+  app.post("/api/upload", requireAuth, upload.single("file"), (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "Dosya yüklenmedi" });
+      }
+      const fileUrl = `/uploads/${req.file.filename}`;
+      res.json({
+        fileUrl,
+        fileName: req.file.originalname,
+        fileType: req.file.mimetype,
+        fileSize: req.file.size,
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Dosya yüklenirken hata oluştu" });
+    }
+  });
+
+  // Project routes - Sadece aboneler ve adminler erişebilir
+  app.get("/api/projects", requireSubscriber, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar sadece kendi projelerini görebilir
+      if (user.role === "demo") {
+        const projects = await storage.getProjectsByUserId(user.id);
+        return res.json(projects);
+      }
+      
+      const projects = await storage.getProjects();
+      res.json(projects);
+    } catch (error) {
+      res.status(500).send("Projeler yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/projects/:id", requireSubscriber, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const project = await storage.getProject(req.params.id as string);
+      if (!project) {
+        return res.status(404).send("Proje bulunamadı");
+      }
+      
+      // Demo kullanıcılar sadece kendi projelerine erişebilir
+      if (user.role === "demo" && project.createdBy !== user.id) {
+        return res.status(403).json({
+          message: "Demo hesapla bu projeye erişemezsiniz.",
+          upgradeRequired: true
+        });
+      }
+      
+      res.json(project);
+    } catch (error) {
+      res.status(500).send("Proje yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/projects", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için proje limiti kontrolü
+      if (user.role === "demo") {
+        const existingProjects = await storage.getProjectsByUserId(user.id);
+        const limitCheck = await checkDemoLimit(user, "projects", existingProjects.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const validatedData = insertProjectSchema.parse(req.body);
+      // Projeye kullanıcı ID'si ekle
+      const projectData = { ...validatedData, createdBy: user.id };
+      const project = await storage.createProject(projectData);
+      res.status(201).json(project);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz proje verisi");
+      }
+      res.status(500).send("Proje oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/projects/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertProjectSchema.partial().parse(req.body);
+      const project = await storage.updateProject(req.params.id as string, validatedData);
+      if (!project) {
+        return res.status(404).send("Proje bulunamadı");
+      }
+      res.json(project);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz proje verisi");
+      }
+      res.status(500).send("Proje güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/projects/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteProject(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Proje bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Proje silinirken hata oluştu");
+    }
+  });
+
+  // Customer routes
+  app.get("/api/customers", requireSubscriber, async (req, res) => {
+    try {
+      const customers = await storage.getCustomers();
+      res.json(customers);
+    } catch (error) {
+      res.status(500).send("Müşteriler yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/customers", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için müşteri limiti kontrolü
+      if (user.role === "demo") {
+        const existingCustomers = await storage.getCustomers();
+        const limitCheck = await checkDemoLimit(user, "customers", existingCustomers.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const validatedData = insertCustomerSchema.parse(req.body);
+      const customer = await storage.createCustomer(validatedData);
+      res.status(201).json(customer);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz müşteri verisi");
+      }
+      res.status(500).send("Müşteri oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertCustomerBaseSchema.partial().parse(req.body);
+      const customer = await storage.updateCustomer(req.params.id as string, validatedData);
+      if (!customer) {
+        return res.status(404).send("Müşteri bulunamadı");
+      }
+      res.json(customer);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz müşteri verisi");
+      }
+      res.status(500).send("Müşteri güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteCustomer(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Müşteri bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Müşteri silinirken hata oluştu");
+    }
+  });
+
+  // Subcontractor routes
+  app.get("/api/subcontractors", requireSubscriber, async (req, res) => {
+    try {
+      const subcontractors = await storage.getSubcontractors();
+      res.json(subcontractors);
+    } catch (error) {
+      res.status(500).send("Taşeronlar yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/subcontractors", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için taşeron limiti kontrolü
+      if (user.role === "demo") {
+        const existingSubcontractors = await storage.getSubcontractors();
+        const limitCheck = await checkDemoLimit(user, "subcontractors", existingSubcontractors.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const validatedData = insertSubcontractorSchema.parse(req.body);
+      const subcontractor = await storage.createSubcontractor(validatedData);
+      res.status(201).json(subcontractor);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz taşeron verisi");
+      }
+      res.status(500).send("Taşeron oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertSubcontractorSchema.partial().parse(req.body);
+      const subcontractor = await storage.updateSubcontractor(req.params.id as string, validatedData);
+      if (!subcontractor) {
+        return res.status(404).send("Taşeron bulunamadı");
+      }
+      res.json(subcontractor);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz taşeron verisi");
+      }
+      res.status(500).send("Taşeron güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteSubcontractor(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Taşeron bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Taşeron silinirken hata oluştu");
+    }
+  });
+
+  // Transaction routes
+  app.get("/api/transactions", requireSubscriber, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const transactions = await storage.getTransactions();
+      
+      // Demo kullanıcılar sadece kendi projelerine ait işlemleri görebilir
+      if (user.role === "demo") {
+        const userProjects = await storage.getProjectsByUserId(user.id);
+        const userProjectIds = userProjects.map(p => p.id);
+        const filteredTransactions = transactions.filter(t => 
+          t.projectId && userProjectIds.includes(t.projectId)
+        );
+        return res.json(filteredTransactions);
+      }
+      
+      res.json(transactions);
+    } catch (error) {
+      res.status(500).send("İşlemler yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/transactions", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertTransactionSchema.parse(req.body);
+      
+      // Demo kullanıcılar için kontroller
+      if (user.role === "demo") {
+        // Proje kontrolü
+        if (!validatedData.projectId) {
+          return res.status(403).json({
+            message: "Demo hesapla proje seçmeden işlem ekleyemezsiniz.",
+            upgradeRequired: true
+          });
+        }
+        const project = await storage.getProject(validatedData.projectId);
+        if (!project || project.createdBy !== user.id) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece kendi projenize işlem ekleyebilirsiniz.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Toplam işlem limiti kontrolü
+        const allTransactions = await storage.getTransactions();
+        const userTransactions = allTransactions.filter(t => {
+          const p = t.projectId;
+          return p === project.id;
+        });
+        const limitCheck = await checkDemoLimit(user, "transactions", userTransactions.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      // Fatura numarası mükerrer kontrolü
+      if (validatedData.invoiceNumber) {
+        const existingTransaction = await storage.getTransactionByInvoiceNumber(validatedData.invoiceNumber);
+        if (existingTransaction) {
+          return res.status(409).send("Bu fatura numarası ile zaten bir işlem kaydı bulunmaktadır.");
+        }
+        const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber);
+        if (existingInvoice) {
+          return res.status(409).send("Bu fatura numarası ile zaten bir fatura kaydı bulunmaktadır.");
+        }
+      }
+      
+      const transaction = await storage.createTransaction(validatedData);
+      
+      // Fatura numarası varsa faturalara da otomatik ekle
+      if (validatedData.invoiceNumber && validatedData.projectId) {
+        try {
+          const invoiceType = validatedData.type === "Gelir" ? "Satış" : "Alış";
+          const amount = parseFloat(validatedData.amount as string);
+          const taxRate = 20; // Varsayılan KDV oranı
+          const subtotal = amount / (1 + taxRate / 100);
+          const taxAmount = amount - subtotal;
+          
+          await storage.createInvoice({
+            invoiceNumber: validatedData.invoiceNumber,
+            type: invoiceType,
+            projectId: validatedData.projectId,
+            customerId: validatedData.customerId || null,
+            subcontractorId: validatedData.subcontractorId || null,
+            date: validatedData.date,
+            subtotal: subtotal.toFixed(2),
+            taxRate: taxRate.toString(),
+            taxAmount: taxAmount.toFixed(2),
+            total: amount.toFixed(2),
+            status: "Ödendi",
+            paidAmount: amount.toFixed(2),
+            description: validatedData.description,
+          });
+        } catch (invoiceError) {
+          // Fatura oluşturma hatası transaction'ı etkilemesin
+          console.error("Fatura otomatik oluşturulamadı:", invoiceError);
+        }
+      }
+      
+      // Hakedişe bağlı gelir ise hakediş tahsilatını güncelle
+      if (validatedData.linkedProgressPaymentId && validatedData.type === "Gelir") {
+        await updateProgressPaymentFromLinkedTransactions(validatedData.linkedProgressPaymentId);
+      }
+      
+      res.status(201).json(transaction);
+    } catch (error: any) {
+      console.error("Transaction create error:", error);
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz işlem verisi");
+      }
+      res.status(500).send("İşlem oluşturulurken hata oluştu: " + (error.message || "Bilinmeyen hata"));
+    }
+  });
+
+  app.patch("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertTransactionSchema.partial().parse(req.body);
+      const currentTransaction = await storage.getTransaction(req.params.id as string);
+      
+      if (!currentTransaction) {
+        return res.status(404).send("İşlem bulunamadı");
+      }
+      
+      // Demo kullanıcılar sadece kendi projelerine ait işlemleri düzenleyebilir
+      if (user.role === "demo") {
+        // Mevcut işlem projeli olmalı
+        if (!currentTransaction.projectId) {
+          return res.status(403).json({
+            message: "Demo hesapla projesiz işlemleri düzenleyemezsiniz.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Mevcut proje sahiplik kontrolü
+        const currentProject = await storage.getProject(currentTransaction.projectId);
+        if (!currentProject || currentProject.createdBy !== user.id) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece kendi projenizin işlemlerini düzenleyebilirsiniz.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Demo kullanıcı projectId'yi null yapamaz veya başka projeye atayamaz
+        if (validatedData.projectId === null) {
+          return res.status(403).json({
+            message: "Demo hesapla proje bağlantısını kaldıramazsınız.",
+            upgradeRequired: true
+          });
+        }
+        
+        // Eğer projectId değişiyorsa, yeni proje de sahip olmalı
+        if (validatedData.projectId && validatedData.projectId !== currentTransaction.projectId) {
+          const newProject = await storage.getProject(validatedData.projectId);
+          if (!newProject || newProject.createdBy !== user.id) {
+            return res.status(403).json({
+              message: "Demo hesapla işlemi başka bir projeye taşıyamazsınız.",
+              upgradeRequired: true
+            });
+          }
+        }
+      }
+      
+      // Fatura numarası mükerrer kontrolü - sadece fatura numarası DEĞİŞİYORSA kontrol et
+      const isNewInvoiceNumber = validatedData.invoiceNumber && 
+        (!currentTransaction.invoiceNumber || currentTransaction.invoiceNumber !== validatedData.invoiceNumber);
+      
+      if (isNewInvoiceNumber) {
+        const existingTransaction = await storage.getTransactionByInvoiceNumber(validatedData.invoiceNumber!, req.params.id as string);
+        if (existingTransaction) {
+          return res.status(409).send("Bu fatura numarası ile zaten bir işlem kaydı bulunmaktadır.");
+        }
+        const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber!);
+        if (existingInvoice) {
+          return res.status(409).send("Bu fatura numarası ile zaten bir fatura kaydı bulunmaktadır.");
+        }
+      }
+      
+      const transaction = await storage.updateTransaction(req.params.id as string, validatedData);
+      if (!transaction) {
+        return res.status(404).send("İşlem bulunamadı");
+      }
+      
+      // Yeni fatura numarası eklendiyse faturayı otomatik oluştur
+      if (isNewInvoiceNumber && transaction.projectId) {
+        try {
+          const invoiceType = transaction.type === "Gelir" ? "Satış" : "Alış";
+          const amount = parseFloat(transaction.amount as string);
+          const taxRate = 20;
+          const subtotal = amount / (1 + taxRate / 100);
+          const taxAmount = amount - subtotal;
+          
+          await storage.createInvoice({
+            invoiceNumber: transaction.invoiceNumber!,
+            type: invoiceType,
+            projectId: transaction.projectId,
+            customerId: transaction.customerId || null,
+            subcontractorId: transaction.subcontractorId || null,
+            date: transaction.date,
+            subtotal: subtotal.toFixed(2),
+            taxRate: taxRate.toString(),
+            taxAmount: taxAmount.toFixed(2),
+            total: amount.toFixed(2),
+            status: "Ödendi",
+            paidAmount: amount.toFixed(2),
+            description: transaction.description,
+          });
+        } catch (invoiceError) {
+          console.error("Fatura otomatik oluşturulamadı:", invoiceError);
+        }
+      }
+      
+      // Hakedişe bağlı gelir güncellemesi - eski ve yeni hakediş için güncelle
+      if (transaction.type === "Gelir") {
+        // Eski hakediş bağlantısı varsa güncelle
+        if (currentTransaction.linkedProgressPaymentId) {
+          await updateProgressPaymentFromLinkedTransactions(currentTransaction.linkedProgressPaymentId);
+        }
+        // Yeni/değişen hakediş bağlantısı varsa güncelle
+        if (transaction.linkedProgressPaymentId && 
+            transaction.linkedProgressPaymentId !== currentTransaction.linkedProgressPaymentId) {
+          await updateProgressPaymentFromLinkedTransactions(transaction.linkedProgressPaymentId);
+        }
+      }
+      
+      res.json(transaction);
+    } catch (error: any) {
+      console.error("Transaction update error:", error);
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz işlem verisi");
+      }
+      res.status(500).send("İşlem güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const transaction = await storage.getTransaction(req.params.id as string);
+      
+      if (!transaction) {
+        return res.status(404).send("İşlem bulunamadı");
+      }
+      
+      // Demo kullanıcılar sadece kendi projelerine ait işlemleri silebilir
+      if (user.role === "demo") {
+        if (!transaction.projectId) {
+          return res.status(403).json({
+            message: "Demo hesapla projesiz işlemleri silemezsiniz.",
+            upgradeRequired: true
+          });
+        }
+        const project = await storage.getProject(transaction.projectId);
+        if (!project || project.createdBy !== user.id) {
+          return res.status(403).json({
+            message: "Demo hesapla sadece kendi projenizin işlemlerini silebilirsiniz.",
+            upgradeRequired: true
+          });
+        }
+      }
+      
+      // Hakediş bağlantısını önce sakla (silmeden önce)
+      const linkedProgressPaymentId = transaction.linkedProgressPaymentId;
+      const transactionType = transaction.type;
+      
+      const success = await storage.deleteTransaction(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("İşlem bulunamadı");
+      }
+      
+      // Hakedişe bağlı gelir silindiyse hakediş tahsilatını güncelle
+      if (linkedProgressPaymentId && transactionType === "Gelir") {
+        await updateProgressPaymentFromLinkedTransactions(linkedProgressPaymentId);
+      }
+      
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("İşlem silinirken hata oluştu");
+    }
+  });
+
+  // Site Diary routes
+  app.get("/api/site-diary", requireSubscriber, async (req, res) => {
+    try {
+      const entries = await storage.getSiteDiaryEntries();
+      res.json(entries);
+    } catch (error) {
+      res.status(500).send("Şantiye defteri yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/site-diary", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertSiteDiarySchema.parse(req.body);
+      
+      // Demo kullanıcılar için şantiye günlüğü limiti kontrolü (proje başına)
+      if (user.role === "demo") {
+        const allEntries = await storage.getSiteDiaryEntries();
+        const projectEntries = allEntries.filter(e => e.projectId === validatedData.projectId);
+        const limitCheck = await checkDemoLimit(user, "siteDiaryEntries", projectEntries.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      // Normalize date to YYYY-MM-DD format for consistent duplicate checking
+      const normalizedDate = typeof validatedData.date === 'string' 
+        ? validatedData.date.split("T")[0] 
+        : new Date(validatedData.date).toISOString().slice(0, 10);
+      
+      // Check for duplicate entry (same project and date)
+      const existingEntry = await storage.getSiteDiaryByProjectAndDate(
+        validatedData.projectId,
+        normalizedDate
+      );
+      
+      if (existingEntry) {
+        return res.status(409).send("Bu proje için bu tarihte zaten bir şantiye defteri kaydı bulunmaktadır. Her proje için günde yalnızca bir şantiye defteri oluşturulabilir.");
+      }
+      
+      // Store with normalized date
+      const entry = await storage.createSiteDiaryEntry({
+        ...validatedData,
+        date: normalizedDate
+      });
+      res.status(201).json(entry);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz şantiye defteri verisi");
+      }
+      res.status(500).send("Şantiye defteri oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/site-diary/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertSiteDiarySchema.partial().parse(req.body);
+      const entry = await storage.updateSiteDiaryEntry(req.params.id as string, validatedData);
+      if (!entry) {
+        return res.status(404).send("Şantiye defteri kaydı bulunamadı");
+      }
+      res.json(entry);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz şantiye defteri verisi");
+      }
+      res.status(500).send("Şantiye defteri güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/site-diary/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteSiteDiaryEntry(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Şantiye defteri kaydı bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Şantiye defteri silinirken hata oluştu");
+    }
+  });
+
+  // Timesheet (Puantaj) routes
+  app.get("/api/timesheets", requireSubscriber, async (req, res) => {
+    try {
+      const timesheets = await storage.getTimesheets();
+      res.json(timesheets);
+    } catch (error) {
+      res.status(500).send("Puantaj kayıtları yüklenirken hata oluştu");
+    }
+  });
+
+  // Helper function to normalize date to YYYY-MM-DD format (handles both string and Date objects)
+  function normalizeDate(date: string | Date): string {
+    if (typeof date === 'string') {
+      return date.split("T")[0];
+    }
+    return date.toISOString().slice(0, 10);
+  }
+
+  // Helper function to update site diary when timesheet changes
+  async function updateSiteDiaryFromTimesheets(projectId: string, date: string | Date) {
+    try {
+      const normalizedDate = normalizeDate(date);
+      
+      const siteDiaryEntry = await storage.getSiteDiaryByProjectAndDate(projectId, normalizedDate);
+      if (siteDiaryEntry) {
+        const totalWorkers = await storage.getTimesheetWorkerCount(projectId, normalizedDate);
+        const totalHours = await storage.getTimesheetTotalHours(projectId, normalizedDate);
+        await storage.updateSiteDiaryEntry(siteDiaryEntry.id, { 
+          totalWorkers: totalWorkers || 0, 
+          totalHours: totalHours || "0" 
+        });
+      }
+    } catch (error) {
+      console.error("Şantiye defteri güncellenirken hata:", error);
+    }
+  }
+
+  app.post("/api/timesheets", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertTimesheetSchema.parse(req.body);
+      
+      // Demo kullanıcılar için puantaj limiti kontrolü (proje başına)
+      if (user.role === "demo") {
+        const allTimesheets = await storage.getTimesheets();
+        const projectTimesheets = allTimesheets.filter(t => t.projectId === validatedData.projectId);
+        const limitCheck = await checkDemoLimit(user, "timesheets", projectTimesheets.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const timesheet = await storage.createTimesheet(validatedData);
+      
+      // Auto-update site diary with new worker count
+      await updateSiteDiaryFromTimesheets(validatedData.projectId, validatedData.date);
+      
+      res.status(201).json(timesheet);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz puantaj verisi");
+      }
+      res.status(500).send("Puantaj kaydı oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/timesheets/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      // Get original timesheet to know old project/date
+      const originalTimesheet = await storage.getTimesheet(req.params.id as string);
+      
+      const validatedData = insertTimesheetSchema.partial().parse(req.body);
+      const timesheet = await storage.updateTimesheet(req.params.id as string, validatedData);
+      if (!timesheet) {
+        return res.status(404).send("Puantaj kaydı bulunamadı");
+      }
+      
+      // Auto-update site diary with new worker count
+      await updateSiteDiaryFromTimesheets(timesheet.projectId, timesheet.date);
+      
+      // If project or date changed, also update old project/date's site diary
+      if (originalTimesheet && 
+          (originalTimesheet.projectId !== timesheet.projectId || originalTimesheet.date !== timesheet.date)) {
+        await updateSiteDiaryFromTimesheets(originalTimesheet.projectId, originalTimesheet.date);
+      }
+      
+      res.json(timesheet);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz puantaj verisi");
+      }
+      res.status(500).send("Puantaj kaydı güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/timesheets/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      // Get timesheet before deleting to know project/date
+      const timesheet = await storage.getTimesheet(req.params.id as string);
+      
+      const success = await storage.deleteTimesheet(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Puantaj kaydı bulunamadı");
+      }
+      
+      // Auto-update site diary after deletion
+      if (timesheet) {
+        await updateSiteDiaryFromTimesheets(timesheet.projectId, timesheet.date);
+      }
+      
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Puantaj kaydı silinirken hata oluştu");
+    }
+  });
+
+  // Get worker count from timesheets for a specific project and date
+  app.get("/api/timesheets/worker-count", requireSubscriber, async (req, res) => {
+    try {
+      const { projectId, date } = req.query;
+      if (!projectId || !date) {
+        return res.status(400).send("Proje ID ve tarih gereklidir");
+      }
+      const workerCount = await storage.getTimesheetWorkerCount(
+        projectId as string,
+        date as string
+      );
+      res.json({ workerCount });
+    } catch (error) {
+      res.status(500).send("İşçi sayısı alınırken hata oluştu");
+    }
+  });
+
+  // Invoice routes
+  app.get("/api/invoices", requireSubscriber, async (req, res) => {
+    try {
+      const invoices = await storage.getInvoices();
+      res.json(invoices);
+    } catch (error) {
+      res.status(500).send("Faturalar yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/invoices", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertInvoiceSchema.parse(req.body);
+      
+      // Demo kullanıcılar için fatura limiti kontrolü
+      if (user.role === "demo") {
+        const existingInvoices = await storage.getInvoices();
+        const limitCheck = await checkDemoLimit(user, "invoices", existingInvoices.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      // Fatura numarası mükerrer kontrolü
+      const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber);
+      if (existingInvoice) {
+        return res.status(409).send("Bu fatura numarası ile zaten bir fatura kaydı bulunmaktadır.");
+      }
+      const existingTransaction = await storage.getTransactionByInvoiceNumber(validatedData.invoiceNumber);
+      if (existingTransaction) {
+        return res.status(409).send("Bu fatura numarası ile zaten bir işlem kaydı bulunmaktadır.");
+      }
+      
+      const invoice = await storage.createInvoice(validatedData);
+      
+      // Fatura oluşturulduğunda işlem kaydına da ekle
+      if (validatedData.projectId) {
+        try {
+          const transactionType = validatedData.type === "Satış" ? "Gelir" : "Gider";
+          const incomeKind = validatedData.type === "Satış" ? "Hakediş Ödemesi" : null;
+          const expenseKind = validatedData.type === "Alış" ? "Malzeme Alımı" : null;
+          
+          await storage.createTransaction({
+            projectId: validatedData.projectId,
+            type: transactionType,
+            amount: validatedData.total,
+            date: validatedData.date,
+            description: validatedData.description || `Fatura: ${validatedData.invoiceNumber}`,
+            invoiceNumber: validatedData.invoiceNumber,
+            customerId: validatedData.customerId || null,
+            subcontractorId: validatedData.subcontractorId || null,
+            incomeKind,
+            expenseKind,
+            isGrubu: validatedData.type === "Alış" ? "Kaba İmalat" : null,
+            rayicGrubu: validatedData.type === "Alış" ? "Malzeme" : null,
+          });
+        } catch (transactionError) {
+          // İşlem oluşturma hatası faturayı etkilemesin
+          console.error("İşlem otomatik oluşturulamadı:", transactionError);
+        }
+      }
+      
+      res.status(201).json(invoice);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        console.error("Invoice validation error:", error.errors);
+        return res.status(400).send(error.message || "Geçersiz fatura verisi");
+      }
+      console.error("Invoice creation error:", error);
+      res.status(500).send("Fatura oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/invoices/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertInvoiceSchema.partial().parse(req.body);
+      
+      // Fatura numarası mükerrer kontrolü - sadece fatura numarası DEĞİŞİYORSA kontrol et
+      if (validatedData.invoiceNumber) {
+        const currentInvoice = await storage.getInvoice(req.params.id as string);
+        // Fatura numarası değişiyorsa mükerrer kontrolü yap
+        if (currentInvoice && currentInvoice.invoiceNumber !== validatedData.invoiceNumber) {
+          const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber, req.params.id as string);
+          if (existingInvoice) {
+            return res.status(409).send("Bu fatura numarası ile zaten bir fatura kaydı bulunmaktadır.");
+          }
+          const existingTransaction = await storage.getTransactionByInvoiceNumber(validatedData.invoiceNumber);
+          if (existingTransaction) {
+            return res.status(409).send("Bu fatura numarası ile zaten bir işlem kaydı bulunmaktadır.");
+          }
+        }
+      }
+      
+      const invoice = await storage.updateInvoice(req.params.id as string, validatedData);
+      if (!invoice) {
+        return res.status(404).send("Fatura bulunamadı");
+      }
+      res.json(invoice);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz fatura verisi");
+      }
+      res.status(500).send("Fatura güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/invoices/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteInvoice(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Fatura bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Fatura silinirken hata oluştu");
+    }
+  });
+
+  // Task routes (İş Programı Görevleri)
+  app.get("/api/tasks", requireSubscriber, async (req, res) => {
+    try {
+      const tasks = await storage.getTasks();
+      res.json(tasks);
+    } catch (error) {
+      res.status(500).send("Görevler yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/tasks", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için görev limiti kontrolü
+      if (user.role === "demo") {
+        const existingTasks = await storage.getTasks();
+        const limitCheck = await checkDemoLimit(user, "tasks", existingTasks.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const validatedData = insertTaskSchema.parse(req.body);
+      const task = await storage.createTask(validatedData);
+      res.status(201).json(task);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        console.error("Task validation error:", error.errors);
+        return res.status(400).send(error.message || "Geçersiz görev verisi");
+      }
+      console.error("Task creation error:", error);
+      res.status(500).send("Görev oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/tasks/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertTaskSchema.partial().parse(req.body);
+      const task = await storage.updateTask(req.params.id as string, validatedData);
+      if (!task) {
+        return res.status(404).send("Görev bulunamadı");
+      }
+      res.json(task);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz görev verisi");
+      }
+      res.status(500).send("Görev güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/tasks/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteTask(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Görev bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Görev silinirken hata oluştu");
+    }
+  });
+
+  // Progress Payment routes (Hakediş)
+  app.get("/api/progress-payments", requireSubscriber, async (req, res) => {
+    try {
+      const payments = await storage.getProgressPayments();
+      res.json(payments);
+    } catch (error) {
+      res.status(500).send("Hakediş kayıtları yüklenirken hata oluştu");
+    }
+  });
+
+  // Proje bazında sözleşmeleri getir (hakediş için otomatik değer çekme)
+  app.get("/api/progress-payments/contract-info/:projectId", requireSubscriber, async (req, res) => {
+    try {
+      const contracts = await storage.getContracts();
+      const projectContracts = contracts.filter(c => c.projectId === req.params.projectId as string);
+      res.json(projectContracts);
+    } catch (error) {
+      res.status(500).send("Sözleşme bilgileri yüklenirken hata oluştu");
+    }
+  });
+
+  // Hakediş için önceki kümülatif miktarları getir (birim fiyatlı)
+  app.get("/api/progress-payments/previous-quantities/:contractId", requireSubscriber, async (req, res) => {
+    try {
+      const payments = await storage.getProgressPaymentsByContract(req.params.contractId as string);
+      const previousQuantities: Record<string, string> = {};
+      
+      // Her sözleşme iş kalemi için tüm önceki hakediş miktarlarını topla
+      for (const payment of payments) {
+        const lineItems = await storage.getProgressPaymentLineItems(payment.id);
+        for (const item of lineItems) {
+          const key = item.contractLineItemId || item.itemName;
+          const prev = parseFloat(previousQuantities[key] || "0");
+          previousQuantities[key] = (prev + parseFloat(item.currentQuantity)).toString();
+        }
+      }
+      
+      res.json(previousQuantities);
+    } catch (error) {
+      res.status(500).send("Önceki hakediş miktarları yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/progress-payments", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için hakediş limiti kontrolü
+      if (user.role === "demo") {
+        const existingPayments = await storage.getProgressPayments();
+        const limitCheck = await checkDemoLimit(user, "hakedis", existingPayments.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const validatedData = insertProgressPaymentSchema.parse(req.body);
+      const payment = await storage.createProgressPayment(validatedData);
+      
+      // Seçilen transaction'ların progressPaymentId'sini güncelle
+      if (payment && validatedData.transactionIds && Array.isArray(validatedData.transactionIds)) {
+        const transactionIds = validatedData.transactionIds as string[];
+        for (const transactionId of transactionIds) {
+          await storage.updateTransaction(transactionId, { progressPaymentId: payment.id });
+        }
+      }
+      
+      res.status(201).json(payment);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        console.error("Progress payment validation error:", error.errors);
+        return res.status(400).send(error.message || "Geçersiz hakediş verisi");
+      }
+      console.error("Progress payment creation error:", error);
+      res.status(500).send("Hakediş oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertProgressPaymentSchema.partial().parse(req.body);
+      
+      // Eğer transactionIds değişiyorsa, eski ve yeni ID'leri karşılaştır
+      if (validatedData.transactionIds && Array.isArray(validatedData.transactionIds)) {
+        const oldPayment = await storage.getProgressPayment(req.params.id as string);
+        
+        if (oldPayment && oldPayment.transactionIds && Array.isArray(oldPayment.transactionIds)) {
+          const oldIds = oldPayment.transactionIds as string[];
+          const newIds = validatedData.transactionIds as string[];
+          
+          // Eski transaction'ların progressPaymentId'sini null yap
+          for (const oldId of oldIds) {
+            if (!newIds.includes(oldId)) {
+              await storage.updateTransaction(oldId, { progressPaymentId: null });
+            }
+          }
+          
+          // Yeni transaction'ların progressPaymentId'sini güncelle
+          for (const newId of newIds) {
+            await storage.updateTransaction(newId, { progressPaymentId: req.params.id as string });
+          }
+        } else {
+          // İlk defa transactionIds ekleniyor
+          const newIds = validatedData.transactionIds as string[];
+          for (const newId of newIds) {
+            await storage.updateTransaction(newId, { progressPaymentId: req.params.id as string });
+          }
+        }
+      }
+      
+      const payment = await storage.updateProgressPayment(req.params.id as string, validatedData);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
+      res.json(payment);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz hakediş verisi");
+      }
+      res.status(500).send("Hakediş güncellenirken hata oluştu");
+    }
+  });
+
+  // Hakediş onaylandığında otomatik gelir/gider işlemi oluştur
+  app.post("/api/progress-payments/:id/approve", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const payment = await storage.getProgressPayment(req.params.id as string);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
+
+      // Zaten işlem oluşturulmuş mu kontrol et
+      if (payment.linkedTransactionId) {
+        return res.status(400).send("Bu hakediş için zaten işlem oluşturulmuş");
+      }
+
+      const project = await storage.getProject(payment.projectId);
+      if (!project) {
+        return res.status(404).send("Proje bulunamadı");
+      }
+
+      const paymentDirection = payment.paymentDirection || "Müşteriye";
+      
+      // Yöne göre zorunlu alan kontrolleri
+      if (paymentDirection === "Müşteriye") {
+        // Müşteri için customerId zorunlu değil, projeden alınabilir
+        const customerId = payment.customerId || project.customerId;
+        if (!customerId) {
+          return res.status(400).send("Müşteriye hakediş için müşteri seçilmeli veya proje müşterisi tanımlı olmalıdır");
+        }
+      } else {
+        // Taşeron/Tedarikçi için subcontractorId zorunlu
+        if (!payment.subcontractorId) {
+          return res.status(400).send("Taşeron/Tedarikçiye hakediş için taşeron/tedarikçi seçilmelidir");
+        }
+      }
+
+      // Sözleşme seçilmişse proje eşleşmesini kontrol et
+      if (payment.contractId) {
+        const contract = await storage.getContract(payment.contractId);
+        if (!contract) {
+          return res.status(400).send("Seçilen sözleşme bulunamadı");
+        }
+        if (contract.projectId !== payment.projectId) {
+          return res.status(400).send("Seçilen sözleşme bu projeye ait değil");
+        }
+      }
+
+      const netPayment = parseFloat(payment.netPayment || payment.amount);
+      
+      let transactionData: any;
+
+      if (paymentDirection === "Müşteriye") {
+        // Müşteriye hakediş = Gelir işlemi
+        transactionData = {
+          projectId: payment.projectId,
+          date: payment.date,
+          type: "Gelir",
+          amount: netPayment.toString(),
+          incomeKind: "Hakediş Ödemesi",
+          customerId: payment.customerId || project.customerId,
+          linkedProgressPaymentId: payment.id,
+          description: `${payment.paymentNumber}. Hakediş - ${payment.description}`,
+          paymentMethod: null,
+          isGrubu: null,
+          rayicGrubu: null,
+        };
+      } else {
+        // Taşeron/Tedarikçiye hakediş = Gider işlemi
+        transactionData = {
+          projectId: payment.projectId,
+          date: payment.date,
+          type: "Gider",
+          amount: netPayment.toString(),
+          expenseKind: "Taşeron Ödemesi",
+          subcontractorId: payment.subcontractorId,
+          progressPaymentId: payment.id,
+          description: `${payment.paymentNumber}. Hakediş - ${payment.description}`,
+          paymentMethod: null,
+          isGrubu: "Genel Giderler ve Endirekt Giderler",
+          rayicGrubu: "İşçilik",
+        };
+      }
+
+      // İşlemi oluştur
+      const transaction = await storage.createTransaction(transactionData);
+
+      // Hakediş kaydını güncelle
+      const updatedPayment = await storage.updateProgressPayment(payment.id, {
+        linkedTransactionId: transaction.id,
+        status: "Ödendi",
+        receivedAmount: netPayment.toString(),
+      });
+
+      res.json({ payment: updatedPayment, transaction });
+    } catch (error: any) {
+      console.error("Progress payment approval error:", error);
+      res.status(500).send("Hakediş onaylanırken hata oluştu");
+    }
+  });
+
+  app.delete("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      // Hakediş silinmeden önce bağlı transaction'ları al
+      const payment = await storage.getProgressPayment(req.params.id as string);
+      
+      // Transaction'ların progressPaymentId'sini null yap
+      if (payment && payment.transactionIds && Array.isArray(payment.transactionIds)) {
+        const transactionIds = payment.transactionIds as string[];
+        for (const transactionId of transactionIds) {
+          await storage.updateTransaction(transactionId, { progressPaymentId: null });
+        }
+      }
+      
+      // Hakediş iş kalemlerini sil
+      await storage.deleteProgressPaymentLineItemsByPayment(req.params.id as string);
+      
+      const success = await storage.deleteProgressPayment(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Hakediş silinirken hata oluştu");
+    }
+  });
+
+  // Progress Payment Line Items routes (Birim Fiyatlı hakediş kalemleri)
+  app.get("/api/progress-payments/:paymentId/line-items", requireSubscriber, async (req, res) => {
+    try {
+      const items = await storage.getProgressPaymentLineItems(req.params.paymentId as string);
+      res.json(items);
+    } catch (error) {
+      res.status(500).send("Hakediş iş kalemleri yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertProgressPaymentLineItemSchema.parse({
+        ...req.body,
+        progressPaymentId: req.params.paymentId as string
+      });
+      const item = await storage.createProgressPaymentLineItem(validatedData);
+      res.status(201).json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("Hakediş iş kalemi oluşturulurken hata oluştu");
+    }
+  });
+
+  app.post("/api/progress-payments/:paymentId/line-items/bulk", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const { items } = req.body;
+      if (!Array.isArray(items)) {
+        return res.status(400).send("İş kalemleri dizisi gerekli");
+      }
+      
+      const createdItems = [];
+      for (const item of items) {
+        const validatedData = insertProgressPaymentLineItemSchema.parse({
+          ...item,
+          progressPaymentId: req.params.paymentId as string
+        });
+        const created = await storage.createProgressPaymentLineItem(validatedData);
+        createdItems.push(created);
+      }
+      
+      res.status(201).json(createdItems);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("Hakediş iş kalemleri oluşturulurken hata oluştu");
+    }
+  });
+
+  app.delete("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      await storage.deleteProgressPaymentLineItemsByPayment(req.params.paymentId as string);
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Hakediş iş kalemleri silinirken hata oluştu");
+    }
+  });
+
+  // Budget Item routes
+  app.get("/api/budget-items", requireSubscriber, async (req, res) => {
+    try {
+      const projectId = req.query.projectId as string | undefined;
+      const items = await storage.getBudgetItems(projectId);
+      res.json(items);
+    } catch (error) {
+      res.status(500).send("Bütçe kalemleri yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/budget-items/:id", requireSubscriber, async (req, res) => {
+    try {
+      const item = await storage.getBudgetItem(req.params.id as string);
+      if (!item) {
+        return res.status(404).send("Bütçe kalemi bulunamadı");
+      }
+      res.json(item);
+    } catch (error) {
+      res.status(500).send("Bütçe kalemi yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/budget-items", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertBudgetItemSchema.parse(req.body);
+      
+      // Demo kullanıcılar için bütçe kalemi limiti kontrolü (proje başına)
+      if (user.role === "demo") {
+        const allItems = await storage.getBudgetItems(validatedData.projectId);
+        const limitCheck = await checkDemoLimit(user, "budgetItems", allItems.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const item = await storage.createBudgetItem(validatedData);
+      res.status(201).json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz bütçe kalemi verisi");
+      }
+      res.status(500).send("Bütçe kalemi oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/budget-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertBudgetItemSchema.partial().parse(req.body);
+      const item = await storage.updateBudgetItem(req.params.id as string, validatedData);
+      if (!item) {
+        return res.status(404).send("Bütçe kalemi bulunamadı");
+      }
+      res.json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz bütçe kalemi verisi");
+      }
+      res.status(500).send("Bütçe kalemi güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/budget-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteBudgetItem(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Bütçe kalemi bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Bütçe kalemi silinirken hata oluştu");
+    }
+  });
+
+  // Contract routes
+  app.get("/api/contracts", requireSubscriber, async (req, res) => {
+    try {
+      const contracts = await storage.getContracts();
+      res.json(contracts);
+    } catch (error) {
+      res.status(500).send("Sözleşmeler yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/contracts/:id", requireSubscriber, async (req, res) => {
+    try {
+      const contract = await storage.getContract(req.params.id as string);
+      if (!contract) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
+      res.json(contract);
+    } catch (error) {
+      res.status(500).send("Sözleşme yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/contracts", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Demo kullanıcılar için sözleşme limiti kontrolü
+      if (user.role === "demo") {
+        const existingContracts = await storage.getContracts();
+        const limitCheck = await checkDemoLimit(user, "contracts", existingContracts.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const validatedData = insertContractSchema.parse(req.body);
+      const contract = await storage.createContract(validatedData);
+      res.status(201).json(contract);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        console.error("Contract validation error:", JSON.stringify(error.errors));
+        return res.status(400).json({ message: "Geçersiz sözleşme verisi", errors: error.errors });
+      }
+      console.error("Contract creation error:", error);
+      res.status(500).send("Sözleşme oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/contracts/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertContractSchema.partial().parse(req.body);
+      const contract = await storage.updateContract(req.params.id as string, validatedData);
+      if (!contract) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
+      res.json(contract);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz sözleşme verisi");
+      }
+      res.status(500).send("Sözleşme güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/contracts/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteContract(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Sözleşme silinirken hata oluştu");
+    }
+  });
+
+  // Contract Line Item routes
+  app.get("/api/contracts/:contractId/line-items", requireSubscriber, async (req, res) => {
+    try {
+      const items = await storage.getContractLineItems(req.params.contractId as string);
+      res.json(items);
+    } catch (error) {
+      res.status(500).send("İş kalemleri yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertContractLineItemSchema.parse({
+        ...req.body,
+        contractId: req.params.contractId as string
+      });
+      const item = await storage.createContractLineItem(validatedData);
+      res.status(201).json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("İş kalemi oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertContractLineItemSchema.partial().parse(req.body);
+      const item = await storage.updateContractLineItem(req.params.id as string, validatedData);
+      if (!item) {
+        return res.status(404).send("İş kalemi bulunamadı");
+      }
+      res.json(item);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz iş kalemi verisi");
+      }
+      res.status(500).send("İş kalemi güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteContractLineItem(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("İş kalemi bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("İş kalemi silinirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      await storage.deleteContractLineItemsByContract(req.params.contractId as string);
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("İş kalemleri silinirken hata oluştu");
+    }
+  });
+
+  // Custom Types routes
+  app.get("/api/custom-types", requireSubscriber, async (req, res) => {
+    try {
+      const types = await storage.getCustomTypes();
+      res.json(types);
+    } catch (error) {
+      res.status(500).send("Özel türler yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/custom-types", requireSubscriber, async (req, res) => {
+    try {
+      const validatedData = insertCustomTypeSchema.parse(req.body);
+      const existing = await storage.getCustomTypesByCategory(validatedData.category);
+      if (existing.some(t => t.value === validatedData.value)) {
+        return res.status(409).json({ message: "Bu tür zaten mevcut" });
+      }
+      const customType = await storage.createCustomType(validatedData);
+      res.status(201).json(customType);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).json({ message: "Geçersiz veri", errors: error.errors });
+      }
+      res.status(500).send("Özel tür oluşturulurken hata oluştu");
+    }
+  });
+
+  // Payment Plan routes
+  app.get("/api/payment-plans", requireSubscriber, async (req, res) => {
+    try {
+      const plans = await storage.getPaymentPlans();
+      res.json(plans);
+    } catch (error) {
+      res.status(500).send("Ödeme planları yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/payment-plans/:id", requireSubscriber, async (req, res) => {
+    try {
+      const plan = await storage.getPaymentPlan(req.params.id as string);
+      if (!plan) {
+        return res.status(404).send("Ödeme planı bulunamadı");
+      }
+      res.json(plan);
+    } catch (error) {
+      res.status(500).send("Ödeme planı yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/payment-plans", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertPaymentPlanSchema.parse(req.body);
+      
+      // Demo kullanıcılar için ödeme planı limiti kontrolü
+      if (user.role === "demo") {
+        const allPlans = await storage.getPaymentPlans();
+        const limitCheck = await checkDemoLimit(user, "paymentPlans", allPlans.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const plan = await storage.createPaymentPlan(validatedData);
+      res.status(201).json(plan);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz ödeme planı verisi");
+      }
+      res.status(500).send("Ödeme planı oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertPaymentPlanSchema.partial().parse(req.body);
+      const plan = await storage.updatePaymentPlan(req.params.id as string, validatedData);
+      if (!plan) {
+        return res.status(404).send("Ödeme planı bulunamadı");
+      }
+      res.json(plan);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz ödeme planı verisi");
+      }
+      res.status(500).send("Ödeme planı güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deletePaymentPlan(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Ödeme planı bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Ödeme planı silinirken hata oluştu");
+    }
+  });
+
+  // Document routes
+  app.get("/api/documents", requireSubscriber, async (req, res) => {
+    try {
+      const projectId = req.query.projectId as string | undefined;
+      const docs = await storage.getDocuments(projectId);
+      res.json(docs);
+    } catch (error) {
+      res.status(500).send("Dökümanlar yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/documents/:id", requireSubscriber, async (req, res) => {
+    try {
+      const doc = await storage.getDocument(req.params.id as string);
+      if (!doc) {
+        return res.status(404).send("Döküman bulunamadı");
+      }
+      res.json(doc);
+    } catch (error) {
+      res.status(500).send("Döküman yüklenirken hata oluştu");
+    }
+  });
+
+  app.post("/api/documents", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const validatedData = insertDocumentSchema.parse(req.body);
+      
+      // Demo kullanıcılar için döküman limiti kontrolü
+      if (user.role === "demo") {
+        const allDocs = await storage.getDocuments();
+        const limitCheck = await checkDemoLimit(user, "documents", allDocs.length);
+        if (!limitCheck.allowed) {
+          return res.status(403).json(limitCheck.error);
+        }
+      }
+      
+      const doc = await storage.createDocument(validatedData);
+      res.status(201).json(doc);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz döküman verisi");
+      }
+      res.status(500).send("Döküman oluşturulurken hata oluştu");
+    }
+  });
+
+  app.patch("/api/documents/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const validatedData = insertDocumentSchema.partial().parse(req.body);
+      const doc = await storage.updateDocument(req.params.id as string, validatedData);
+      if (!doc) {
+        return res.status(404).send("Döküman bulunamadı");
+      }
+      res.json(doc);
+    } catch (error: any) {
+      if (error instanceof ZodError) {
+        return res.status(400).send(error.message || "Geçersiz döküman verisi");
+      }
+      res.status(500).send("Döküman güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/documents/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+    try {
+      const success = await storage.deleteDocument(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Döküman bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Döküman silinirken hata oluştu");
+    }
+  });
+
+  // =====================
+  // Subscription Routes
+  // =====================
+
+  // Kullanıcının kendi abonelik taleplerini görüntüleme
+  app.get("/api/subscription-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const requests = await storage.getSubscriptionRequestsByUser(user.id);
+      res.json(requests);
+    } catch (error) {
+      res.status(500).send("Abonelik talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Yeni abonelik talebi oluşturma
+  app.post("/api/subscription-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Bekleyen talep kontrolü
+      const existingRequests = await storage.getSubscriptionRequestsByUser(user.id);
+      const pendingRequest = existingRequests.find(r => r.status === "Bekliyor");
+      if (pendingRequest) {
+        return res.status(400).send("Zaten bekleyen bir abonelik talebiniz var");
+      }
+      
+      const { plan, period, amount, notes } = req.body;
+      
+      const request = await storage.createSubscriptionRequest({
+        userId: user.id,
+        plan,
+        period,
+        amount,
+        notes,
+        status: "Bekliyor",
+      });
+      
+      res.status(201).json(request);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi oluşturulurken hata oluştu");
+    }
+  });
+
+  // Abonelik talebini iptal etme (sadece kendi talebi)
+  app.patch("/api/subscription-requests/:id/cancel", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const request = await storage.getSubscriptionRequest(req.params.id as string);
+      
+      if (!request) {
+        return res.status(404).send("Abonelik talebi bulunamadı");
+      }
+      
+      if (request.userId !== user.id) {
+        return res.status(403).send("Bu talebi iptal etme yetkiniz yok");
+      }
+      
+      if (request.status !== "Bekliyor") {
+        return res.status(400).send("Sadece bekleyen talepler iptal edilebilir");
+      }
+      
+      const updated = await storage.updateSubscriptionRequest(req.params.id as string, {
+        status: "İptal",
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi iptal edilirken hata oluştu");
+    }
+  });
+
+  // =====================
+  // Admin Routes
+  // =====================
+
+  // Admin Notifications
+  app.get("/api/admin/notifications", requireAdmin, async (req, res) => {
+    try {
+      const notifications = await storage.getAdminNotifications();
+      res.json(notifications);
+    } catch (error) {
+      res.status(500).send("Bildirimler yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/admin/notifications/unread", requireAdmin, async (req, res) => {
+    try {
+      const notifications = await storage.getUnreadAdminNotifications();
+      res.json(notifications);
+    } catch (error) {
+      res.status(500).send("Bildirimler yüklenirken hata oluştu");
+    }
+  });
+
+  app.patch("/api/admin/notifications/:id/read", requireAdmin, async (req, res) => {
+    try {
+      const notification = await storage.markNotificationAsRead(req.params.id as string);
+      if (!notification) {
+        return res.status(404).send("Bildirim bulunamadı");
+      }
+      res.json(notification);
+    } catch (error) {
+      res.status(500).send("Bildirim güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/admin/notifications/:id", requireAdmin, async (req, res) => {
+    try {
+      const success = await storage.deleteAdminNotification(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Bildirim bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Bildirim silinirken hata oluştu");
+    }
+  });
+
+  // User Management (Admin only)
+  app.get("/api/admin/users", requireAdmin, async (req, res) => {
+    try {
+      const users = await storage.getUsers();
+      // Remove passwords from response
+      const usersWithoutPasswords = users.map(({ password, ...user }) => user);
+      res.json(usersWithoutPasswords);
+    } catch (error) {
+      res.status(500).send("Kullanıcılar yüklenirken hata oluştu");
+    }
+  });
+
+  app.patch("/api/admin/users/:id/role", requireAdmin, async (req, res) => {
+    try {
+      const { role } = req.body;
+      if (!["admin", "subscriber", "demo"].includes(role)) {
+        return res.status(400).send("Geçersiz rol");
+      }
+      const user = await storage.updateUser(req.params.id as string, { role });
+      if (!user) {
+        return res.status(404).send("Kullanıcı bulunamadı");
+      }
+      const { password, ...userWithoutPassword } = user;
+      res.json(userWithoutPassword);
+    } catch (error) {
+      res.status(500).send("Kullanıcı güncellenirken hata oluştu");
+    }
+  });
+
+  app.patch("/api/admin/users/:id/subscription", requireAdmin, async (req, res) => {
+    try {
+      const { subscriptionExpiresAt } = req.body;
+      const user = await storage.updateUser(req.params.id as string, { 
+        role: "subscriber",
+        subscriptionExpiresAt: subscriptionExpiresAt ? new Date(subscriptionExpiresAt) : null 
+      } as any);
+      if (!user) {
+        return res.status(404).send("Kullanıcı bulunamadı");
+      }
+      const { password, ...userWithoutPassword } = user;
+      res.json(userWithoutPassword);
+    } catch (error) {
+      res.status(500).send("Abonelik güncellenirken hata oluştu");
+    }
+  });
+
+  app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
+    try {
+      // Admin kendini silemez
+      const user = req.user as any;
+      if (user.id === req.params.id as string) {
+        return res.status(400).send("Kendi hesabınızı silemezsiniz");
+      }
+      const success = await storage.deleteUser(req.params.id as string);
+      if (!success) {
+        return res.status(404).send("Kullanıcı bulunamadı");
+      }
+      res.sendStatus(204);
+    } catch (error) {
+      res.status(500).send("Kullanıcı silinirken hata oluştu");
+    }
+  });
+
+  // Subscription Request Management (Admin only)
+  app.get("/api/admin/subscription-requests", requireAdmin, async (req, res) => {
+    try {
+      const requests = await storage.getSubscriptionRequests();
+      // Kullanıcı bilgilerini ekle
+      const users = await storage.getUsers();
+      const requestsWithUsers = requests.map(request => {
+        const user = users.find(u => u.id === request.userId);
+        return {
+          ...request,
+          user: user ? { 
+            id: user.id, 
+            username: user.username, 
+            fullName: user.fullName,
+            email: user.email,
+            companyName: user.companyName
+          } : null
+        };
+      });
+      res.json(requestsWithUsers);
+    } catch (error) {
+      res.status(500).send("Abonelik talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Abonelik talebini onayla
+  app.patch("/api/admin/subscription-requests/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const admin = req.user as any;
+      const request = await storage.getSubscriptionRequest(req.params.id as string);
+      
+      if (!request) {
+        return res.status(404).send("Abonelik talebi bulunamadı");
+      }
+      
+      if (request.status !== "Bekliyor") {
+        return res.status(400).send("Bu talep zaten işlenmiş");
+      }
+      
+      // Admin kendi talebini onaylayamaz
+      if (request.userId === admin.id) {
+        return res.status(400).send("Kendi abonelik talebinizi onaylayamazsınız");
+      }
+      
+      const { adminNotes } = req.body;
+      
+      // Abonelik süresini hesapla
+      const now = new Date();
+      const endDate = new Date(now);
+      if (request.period === "yearly") {
+        endDate.setFullYear(endDate.getFullYear() + 1);
+      } else {
+        endDate.setMonth(endDate.getMonth() + 1);
+      }
+      
+      // Kullanıcıyı subscriber yap
+      await storage.updateUser(request.userId, {
+        role: "subscriber",
+        subscriptionPlan: request.plan,
+        subscriptionStartDate: now,
+        subscriptionEndDate: endDate,
+      } as any);
+      
+      // Talebi güncelle
+      const updated = await storage.updateSubscriptionRequest(req.params.id as string, {
+        status: "Onaylandı",
+        adminNotes,
+        processedBy: admin.id,
+        processedAt: now,
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi onaylanırken hata oluştu");
+    }
+  });
+
+  // Abonelik talebini reddet
+  app.patch("/api/admin/subscription-requests/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const admin = req.user as any;
+      const request = await storage.getSubscriptionRequest(req.params.id as string);
+      
+      if (!request) {
+        return res.status(404).send("Abonelik talebi bulunamadı");
+      }
+      
+      if (request.status !== "Bekliyor") {
+        return res.status(400).send("Bu talep zaten işlenmiş");
+      }
+      
+      // Admin kendi talebini reddedemez
+      if (request.userId === admin.id) {
+        return res.status(400).send("Kendi abonelik talebinizi reddedemezsiniz");
+      }
+      
+      const { adminNotes } = req.body;
+      
+      const updated = await storage.updateSubscriptionRequest(req.params.id as string, {
+        status: "Reddedildi",
+        adminNotes,
+        processedBy: admin.id,
+        processedAt: new Date(),
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Abonelik talebi reddedilirken hata oluştu");
+    }
+  });
+
+  // =====================
+  // Enterprise Request Routes
+  // =====================
+
+  // Enterprise talebi oluştur
+  app.post("/api/enterprise-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Kullanıcının zaten bekleyen talebi var mı kontrol et
+      const existingRequests = await storage.getEnterpriseRequestsByUser(user.id);
+      const hasPending = existingRequests.some(r => r.status === "Bekliyor");
+      
+      if (hasPending) {
+        return res.status(400).send("Zaten bekleyen bir Enterprise talebiniz bulunmaktadır");
+      }
+      
+      const newRequest = await storage.createEnterpriseRequest({
+        userId: user.id,
+        status: "Bekliyor",
+      });
+      
+      // Admin bildirimi oluştur
+      const fullUser = await storage.getUser(user.id);
+      await storage.createAdminNotification({
+        type: "enterprise_request",
+        userId: user.id,
+        title: "Yeni Enterprise Talebi",
+        message: `${fullUser?.fullName || user.username} kullanıcısı Enterprise plan talebi oluşturdu. E-posta: ${fullUser?.email || "-"}, Firma: ${fullUser?.companyName || "-"}`,
+      });
+      
+      res.status(201).json(newRequest);
+    } catch (error) {
+      res.status(500).send("Enterprise talebi oluşturulurken hata oluştu");
+    }
+  });
+
+  // Kullanıcının kendi enterprise taleplerini getir
+  app.get("/api/enterprise-requests", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const requests = await storage.getEnterpriseRequestsByUser(user.id);
+      res.json(requests);
+    } catch (error) {
+      res.status(500).send("Enterprise talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Admin: Tüm enterprise taleplerini getir
+  app.get("/api/admin/enterprise-requests", requireAdmin, async (req, res) => {
+    try {
+      const requests = await storage.getEnterpriseRequests();
+      
+      // Kullanıcı bilgilerini ekle
+      const requestsWithUser = await Promise.all(requests.map(async (request) => {
+        const user = await storage.getUser(request.userId);
+        return {
+          ...request,
+          user: user ? {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+            email: user.email,
+            companyName: user.companyName,
+            city: user.city,
+            country: user.country,
+          } : null,
+        };
+      }));
+      
+      res.json(requestsWithUser);
+    } catch (error) {
+      res.status(500).send("Enterprise talepleri yüklenirken hata oluştu");
+    }
+  });
+
+  // Admin: Enterprise talebini işle (durumu güncelle)
+  app.patch("/api/admin/enterprise-requests/:id", requireAdmin, async (req, res) => {
+    try {
+      const admin = req.user as any;
+      const { status, adminNotes } = req.body;
+      
+      const request = await storage.getEnterpriseRequest(req.params.id as string);
+      if (!request) {
+        return res.status(404).send("Enterprise talebi bulunamadı");
+      }
+      
+      const updated = await storage.updateEnterpriseRequest(req.params.id as string, {
+        status,
+        adminNotes,
+        processedBy: admin.id,
+        processedAt: new Date(),
+      });
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Enterprise talebi güncellenirken hata oluştu");
+    }
+  });
+
+  // =============================================
+  // Organizasyon (Firma) Yönetimi API
+  // =============================================
+
+  // Kullanıcının organizasyonunu getir
+  app.get("/api/organization", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership) {
+        return res.json(null);
+      }
+      
+      const organization = await storage.getOrganization(membership.organizationId);
+      if (!organization) {
+        return res.json(null);
+      }
+      
+      res.json({
+        organization,
+        membership,
+      });
+    } catch (error) {
+      res.status(500).send("Organizasyon bilgileri yüklenirken hata oluştu");
+    }
+  });
+
+  // Yeni organizasyon oluştur
+  app.post("/api/organizations", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      
+      // Sadece Pro veya Enterprise kullanıcılar organizasyon oluşturabilir
+      if (user.role !== "subscriber" && user.role !== "admin") {
+        return res.status(403).send("Organizasyon oluşturmak için Pro veya Enterprise plana sahip olmanız gerekiyor");
+      }
+      
+      // Kullanıcı zaten bir organizasyona üyeyse
+      const existingMembership = await storage.getOrganizationMemberByUser(user.id);
+      if (existingMembership) {
+        return res.status(400).send("Zaten bir organizasyona üyesiniz");
+      }
+      
+      const data = insertOrganizationSchema.parse({
+        ...req.body,
+        ownerId: user.id,
+      });
+      
+      const organization = await storage.createOrganization(data);
+      
+      // Oluşturan kullanıcıyı owner olarak ekle
+      await storage.createOrganizationMember({
+        organizationId: organization.id,
+        userId: user.id,
+        role: "owner",
+      });
+      
+      res.json(organization);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return res.status(400).json(error.errors);
+      }
+      res.status(500).send("Organizasyon oluşturulurken hata oluştu");
+    }
+  });
+
+  // Organizasyon güncelle
+  app.patch("/api/organizations/:id", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const organization = await storage.getOrganization(req.params.id as string);
+      
+      if (!organization) {
+        return res.status(404).send("Organizasyon bulunamadı");
+      }
+      
+      // Sadece owner güncelleyebilir
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      if (!membership || membership.organizationId !== organization.id || membership.role !== "owner") {
+        return res.status(403).send("Bu işlem için yetkiniz yok");
+      }
+      
+      const updated = await storage.updateOrganization(req.params.id as string, req.body);
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Organizasyon güncellenirken hata oluştu");
+    }
+  });
+
+  // Organizasyon üyelerini getir
+  app.get("/api/organizations/:id/members", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.id as string) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      const members = await storage.getOrganizationMembers(req.params.id as string);
+      
+      // Kullanıcı bilgilerini ekle
+      const membersWithUser = await Promise.all(members.map(async (member) => {
+        const memberUser = await storage.getUser(member.userId);
+        return {
+          ...member,
+          user: memberUser ? {
+            id: memberUser.id,
+            username: memberUser.username,
+            fullName: memberUser.fullName,
+            email: memberUser.email,
+          } : null,
+        };
+      }));
+      
+      res.json(membersWithUser);
+    } catch (error) {
+      res.status(500).send("Üyeler yüklenirken hata oluştu");
+    }
+  });
+
+  // Üye rolünü güncelle
+  app.patch("/api/organizations/:orgId/members/:memberId", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      // Sadece owner veya project_manager rol değiştirebilir
+      if (membership.role !== "owner" && membership.role !== "project_manager") {
+        return res.status(403).send("Rol değiştirmek için yetkiniz yok");
+      }
+      
+      const targetMember = await storage.getOrganizationMember(req.params.memberId as string);
+      if (!targetMember) {
+        return res.status(404).send("Üye bulunamadı");
+      }
+      
+      // Hedef üyenin aynı organizasyonda olup olmadığını kontrol et
+      if (targetMember.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu üye sizin organizasyonunuzda değil");
+      }
+      
+      // Owner rolünü sadece owner değiştirebilir
+      if (targetMember.role === "owner" && membership.role !== "owner") {
+        return res.status(403).send("Owner rolünü değiştirmek için yetkiniz yok");
+      }
+      
+      // Birisi başka birini owner yapamaz
+      if (req.body.role === "owner" && membership.role !== "owner") {
+        return res.status(403).send("Owner rolü atamak için yetkiniz yok");
+      }
+      
+      const updated = await storage.updateOrganizationMember(req.params.memberId as string, { role: req.body.role });
+      res.json(updated);
+    } catch (error) {
+      res.status(500).send("Üye rolü güncellenirken hata oluştu");
+    }
+  });
+
+  // Üye çıkar
+  app.delete("/api/organizations/:orgId/members/:memberId", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      const targetMember = await storage.getOrganizationMember(req.params.memberId as string);
+      if (!targetMember) {
+        return res.status(404).send("Üye bulunamadı");
+      }
+      
+      // Hedef üyenin aynı organizasyonda olup olmadığını kontrol et
+      if (targetMember.organizationId !== req.params.orgId) {
+        return res.status(403).send("Bu üye sizin organizasyonunuzda değil");
+      }
+      
+      // Owner kendini çıkaramaz
+      if (targetMember.role === "owner") {
+        return res.status(403).send("Owner organizasyondan çıkarılamaz");
+      }
+      
+      // Sadece owner veya project_manager üye çıkarabilir
+      if (membership.role !== "owner" && membership.role !== "project_manager") {
+        return res.status(403).send("Üye çıkarmak için yetkiniz yok");
+      }
+      
+      await storage.deleteOrganizationMember(req.params.memberId as string);
+      res.json({ message: "Üye başarıyla çıkarıldı" });
+    } catch (error) {
+      res.status(500).send("Üye çıkarılırken hata oluştu");
+    }
+  });
+
+  // =============================================
+  // Davet Sistemi API
+  // =============================================
+
+  // Davet gönder
+  app.post("/api/organizations/:id/invitations", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.id as string) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      // Sadece owner veya project_manager davet gönderebilir
+      if (membership.role !== "owner" && membership.role !== "project_manager") {
+        return res.status(403).send("Davet göndermek için yetkiniz yok");
+      }
+      
+      const organization = await storage.getOrganization(req.params.id as string);
+      if (!organization) {
+        return res.status(404).send("Organizasyon bulunamadı");
+      }
+      
+      // Plan limitini kontrol et
+      const members = await storage.getOrganizationMembers(req.params.id as string);
+      const pendingInvitations = await storage.getInvitations(req.params.id as string);
+      const pendingCount = pendingInvitations.filter(i => i.status === "Bekliyor").length;
+      
+      // Pro plan: 5 kullanıcı, Enterprise: sınırsız
+      if (organization.plan === "pro" && members.length + pendingCount >= 5) {
+        return res.status(403).send("Pro planında maksimum 5 kullanıcı olabilir. Enterprise plana yükseltin.");
+      }
+      
+      const token = nanoid(32);
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 7); // 7 gün geçerli
+      
+      const invitationData = insertInvitationSchema.parse({
+        organizationId: req.params.id as string,
+        email: req.body.email,
+        role: req.body.role || "field_staff",
+        invitedBy: user.id,
+        token,
+        expiresAt,
+      });
+      
+      const invitation = await storage.createInvitation(invitationData);
+      
+      // E-posta gönder
+      await sendInvitationEmail({
+        inviteeEmail: req.body.email,
+        inviterName: user.fullName || user.username,
+        organizationName: organization.name,
+        roleName: req.body.role || "field_staff",
+        inviteToken: token,
+        expiresAt,
+      });
+      
+      res.json(invitation);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return res.status(400).json(error.errors);
+      }
+      console.error("Davet gönderme hatası:", error);
+      res.status(500).send("Davet gönderilirken hata oluştu");
+    }
+  });
+
+  // Organizasyon davetlerini getir
+  app.get("/api/organizations/:id/invitations", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership || membership.organizationId !== req.params.id as string) {
+        return res.status(403).send("Bu organizasyona erişim yetkiniz yok");
+      }
+      
+      const invitations = await storage.getInvitations(req.params.id as string);
+      res.json(invitations);
+    } catch (error) {
+      res.status(500).send("Davetler yüklenirken hata oluştu");
+    }
+  });
+
+  // Davet iptal et
+  app.delete("/api/invitations/:id", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const invitation = await storage.getInvitation(req.params.id as string);
+      
+      if (!invitation) {
+        return res.status(404).send("Davet bulunamadı");
+      }
+      
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      if (!membership || membership.organizationId !== invitation.organizationId) {
+        return res.status(403).send("Bu daveti iptal etme yetkiniz yok");
+      }
+      
+      await storage.deleteInvitation(req.params.id as string);
+      res.json({ message: "Davet iptal edildi" });
+    } catch (error) {
+      res.status(500).send("Davet iptal edilirken hata oluştu");
+    }
+  });
+
+  // Davet kabul et (token ile)
+  app.post("/api/invitations/accept", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const { token } = req.body;
+      
+      const invitation = await storage.getInvitationByToken(token);
+      
+      if (!invitation) {
+        return res.status(404).send("Geçersiz veya süresi dolmuş davet");
+      }
+      
+      if (invitation.status !== "Bekliyor") {
+        return res.status(400).send("Bu davet zaten kullanılmış");
+      }
+      
+      if (new Date(invitation.expiresAt) < new Date()) {
+        return res.status(400).send("Davet süresi dolmuş");
+      }
+      
+      // E-posta eşleşme kontrolü - davet edilen e-posta ile giriş yapan kullanıcının e-postası eşleşmeli
+      if (invitation.email.toLowerCase() !== (user.email || "").toLowerCase()) {
+        return res.status(403).send("Bu davet sizin e-posta adresinize gönderilmemiş. Davet edilen e-posta adresi ile giriş yapın.");
+      }
+      
+      // Kullanıcı zaten bir organizasyona üyeyse
+      const existingMembership = await storage.getOrganizationMemberByUser(user.id);
+      if (existingMembership) {
+        return res.status(400).send("Zaten bir organizasyona üyesiniz");
+      }
+      
+      // Üyelik oluştur
+      await storage.createOrganizationMember({
+        organizationId: invitation.organizationId,
+        userId: user.id,
+        role: invitation.role,
+      });
+      
+      // Daveti kabul edildi olarak işaretle
+      await storage.updateInvitation(invitation.id, {
+        status: "Kabul Edildi",
+        acceptedAt: new Date(),
+      });
+      
+      const organization = await storage.getOrganization(invitation.organizationId);
+      
+      res.json({
+        message: "Daveti başarıyla kabul ettiniz",
+        organization,
+      });
+    } catch (error) {
+      console.error("Davet kabul hatası:", error);
+      res.status(500).send("Davet kabul edilirken hata oluştu");
+    }
+  });
+
+  // Davet bilgilerini getir (token ile, giriş yapmadan)
+  app.get("/api/invitations/token/:token", async (req, res) => {
+    try {
+      const invitation = await storage.getInvitationByToken(req.params.token as string);
+      
+      if (!invitation) {
+        return res.status(404).send("Geçersiz davet");
+      }
+      
+      const organization = await storage.getOrganization(invitation.organizationId);
+      const inviter = await storage.getUser(invitation.invitedBy);
+      
+      res.json({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        status: invitation.status,
+        expiresAt: invitation.expiresAt,
+        organizationName: organization?.name,
+        inviterName: inviter?.fullName || inviter?.username,
+      });
+    } catch (error) {
+      res.status(500).send("Davet bilgileri yüklenirken hata oluştu");
+    }
+  });
+
+  // Kullanıcı izinlerini getir
+  app.get("/api/permissions", requireAuth, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const membership = await storage.getOrganizationMemberByUser(user.id);
+      
+      if (!membership) {
+        // Organizasyona üye değilse varsayılan izinler
+        return res.json({
+          role: user.role,
+          permissions: defaultRolePermissions.owner, // Admin/subscriber için tüm izinler
+        });
+      }
+      
+      const permissions = defaultRolePermissions[membership.role as keyof typeof defaultRolePermissions];
+      
+      res.json({
+        role: membership.role,
+        organizationId: membership.organizationId,
+        permissions,
+      });
+    } catch (error) {
+      res.status(500).send("İzinler yüklenirken hata oluştu");
+    }
+  });
+
+  const httpServer = createServer(app);
+
+  return httpServer;
+}
