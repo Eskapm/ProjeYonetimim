@@ -59,9 +59,12 @@ export function setupAuth(app: Express) {
     saveUninitialized: false,
     store: storage.sessionStore,
     cookie: {
-      secure: process.env.NODE_ENV === "production", // HTTPS'de çalışırken true
+      // Mobil (Expo) web istemcisi farklı bir alan adından API'ye erişiyor;
+      // cross-site istekte çerezin gönderilebilmesi için SameSite=None + Secure gerekli.
+      // Replit'te dev ortamı da HTTPS proxy arkasında olduğundan secure: true güvenle çalışır.
+      secure: true,
       httpOnly: true, // JavaScript ile cookie'ye erişimi engelle
-      sameSite: "lax", // CSRF koruması (lax daha uyumlu)
+      sameSite: "none",
       maxAge: 1000 * 60 * 60 * 24 * 7, // 7 gün
     },
   };
