@@ -5,7 +5,12 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import { api } from "@/lib/api";
+import {
+  api,
+  clearSession,
+  initSessionFromStorage,
+  registerSessionExpiredHandler,
+} from "@/lib/api";
 import { User } from "@/lib/types";
 
 interface AuthContextValue {
@@ -21,6 +26,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const handleSessionExpired = useCallback(() => {
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    const unregister = registerSessionExpiredHandler(handleSessionExpired);
+    return unregister;
+  }, [handleSessionExpired]);
+
   const fetchUser = useCallback(async () => {
     try {
       const me = await api.get<User>("/user");
@@ -33,7 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    fetchUser();
+    initSessionFromStorage().then(() => fetchUser());
   }, [fetchUser]);
 
   const login = useCallback(async (username: string, password: string) => {
@@ -43,8 +57,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await api.post("/logout");
-    setUser(null);
+    try {
+      await api.post("/logout");
+    } finally {
+      await clearSession();
+      setUser(null);
+    }
   }, []);
 
   return (

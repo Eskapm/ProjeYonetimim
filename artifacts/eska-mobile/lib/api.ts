@@ -1,15 +1,94 @@
+import * as SecureStore from "expo-secure-store";
+
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "";
+const SESSION_KEY = "eska_session_cookie";
+
+let inMemoryCookie: string | null = null;
+let onSessionExpiredCallback: (() => void) | null = null;
+
+export class SessionExpiredError extends Error {
+  constructor() {
+    super("Session expired");
+    this.name = "SessionExpiredError";
+  }
+}
+
+export function registerSessionExpiredHandler(handler: () => void): () => void {
+  onSessionExpiredCallback = handler;
+  return () => {
+    if (onSessionExpiredCallback === handler) {
+      onSessionExpiredCallback = null;
+    }
+  };
+}
+
+export async function initSessionFromStorage(): Promise<void> {
+  try {
+    const stored = await SecureStore.getItemAsync(SESSION_KEY);
+    if (stored) {
+      inMemoryCookie = stored;
+    }
+  } catch {
+    inMemoryCookie = null;
+  }
+}
+
+export async function clearSession(): Promise<void> {
+  inMemoryCookie = null;
+  try {
+    await SecureStore.deleteItemAsync(SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function extractSessionCookie(setCookieHeader: string | null): string | null {
+  if (!setCookieHeader) return null;
+  const parts = setCookieHeader.split(";");
+  const cookiePair = parts[0]?.trim();
+  return cookiePair ?? null;
+}
+
+async function persistCookie(value: string): Promise<void> {
+  inMemoryCookie = value;
+  try {
+    await SecureStore.setItemAsync(SESSION_KEY, value);
+  } catch {
+    // secure store unavailable on web/emulator — keep in-memory only
+  }
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${BASE_URL}/api${path}`;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options?.headers as Record<string, string> ?? {}),
+  };
+
+  if (inMemoryCookie) {
+    headers["Cookie"] = inMemoryCookie;
+  }
+
   const res = await fetch(url, {
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(options?.headers ?? {}),
-    },
     ...options,
+    headers,
   });
+
+  const setCookie = res.headers.get("set-cookie");
+  if (setCookie) {
+    const extracted = extractSessionCookie(setCookie);
+    if (extracted) {
+      await persistCookie(extracted);
+    }
+  }
+
+  if (res.status === 401) {
+    await clearSession();
+    onSessionExpiredCallback?.();
+    throw new SessionExpiredError();
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
