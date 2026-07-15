@@ -30,7 +30,7 @@ function RootLayoutNav() {
     const inTabsGroup = segments[0] === "(tabs)";
     if (!user && inTabsGroup) {
       router.replace("/login");
-    } else if (user && !inTabsGroup && segments[0] !== "login") {
+    } else if (user && segments[0] === "login") {
       router.replace("/(tabs)");
     }
   }, [user, isLoading, segments]);

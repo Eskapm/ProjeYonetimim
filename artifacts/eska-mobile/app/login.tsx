@@ -268,7 +268,6 @@ export default function LoginScreen() {
             style={styles.logo}
             contentFit="contain"
           />
-          <Text style={[styles.appName, { color: colors.primary }]}>Eska Yapı</Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
             İnşaat Proje Yönetim Sistemi
           </Text>
@@ -295,8 +294,6 @@ export default function LoginScreen() {
         {/* LOGIN FORM */}
         {screen === "login" ? (
           <View style={[styles.form, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: colors.radius }]}>
-            <Text style={[styles.formTitle, { color: colors.foreground }]}>Hesabınıza Giriş Yapın</Text>
-
             <InputField
               label="Kullanıcı Adı"
               value={username}
