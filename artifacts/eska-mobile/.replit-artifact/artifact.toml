@@ -1,0 +1,27 @@
+kind = "mobile"
+previewPath = "/eska-mobile/"
+title = "Eska Yapı Mobil"
+version = "1.0.0"
+id = "artifacts/eska-mobile"
+router = "expo-domain"
+
+[[integratedSkills]]
+name = "expo"
+version = "1.0.0"
+
+[[services]]
+ensurePreviewReachable = "/status"
+name = "expo"
+paths = [ "/eska-mobile/" ]
+localPort = 20192
+
+[services.development]
+run = "pnpm --filter @workspace/eska-mobile run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/eska-mobile", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/eska-mobile", "run", "serve" ]
+
+[services.env]
+PORT = "20192"
+BASE_PATH = "/eska-mobile/"
