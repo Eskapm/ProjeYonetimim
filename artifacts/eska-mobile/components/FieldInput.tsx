@@ -15,9 +15,10 @@ interface FieldInputProps extends Omit<TextInputProps, "style"> {
   style?: ViewStyle;
   required?: boolean;
   hint?: string;
+  error?: string;
 }
 
-export function FieldInput({ label, style, required, hint, ...props }: FieldInputProps) {
+export function FieldInput({ label, style, required, hint, error, ...props }: FieldInputProps) {
   const colors = useColors();
   return (
     <View style={[styles.wrapper, style]}>
@@ -30,7 +31,7 @@ export function FieldInput({ label, style, required, hint, ...props }: FieldInpu
           styles.input,
           {
             backgroundColor: colors.card,
-            borderColor: colors.border,
+            borderColor: error ? colors.destructive : colors.border,
             color: colors.foreground,
             borderRadius: colors.radius - 2,
           },
@@ -39,9 +40,11 @@ export function FieldInput({ label, style, required, hint, ...props }: FieldInpu
         placeholderTextColor={colors.mutedForeground}
         {...props}
       />
-      {hint && (
+      {error ? (
+        <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text>
+      ) : hint ? (
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>{hint}</Text>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -58,11 +61,11 @@ interface FieldSelectProps {
   onSelect: (value: string) => void;
   style?: ViewStyle;
   required?: boolean;
+  error?: string;
 }
 
-export function FieldSelect({ label, value, options, onSelect, style, required }: FieldSelectProps) {
+export function FieldSelect({ label, value, options, onSelect, style, required, error }: FieldSelectProps) {
   const colors = useColors();
-  const selected = options.find((o) => o.value === value);
 
   return (
     <View style={[styles.wrapper, style]}>
@@ -75,7 +78,7 @@ export function FieldSelect({ label, value, options, onSelect, style, required }
           styles.selectContainer,
           {
             backgroundColor: colors.card,
-            borderColor: colors.border,
+            borderColor: error ? colors.destructive : colors.border,
             borderRadius: colors.radius - 2,
           },
         ]}
@@ -112,6 +115,7 @@ export function FieldSelect({ label, value, options, onSelect, style, required }
           ))}
         </View>
       </View>
+      {error && <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text>}
     </View>
   );
 }
@@ -119,6 +123,7 @@ export function FieldSelect({ label, value, options, onSelect, style, required }
 const styles = StyleSheet.create({
   wrapper: { gap: 6 },
   label: { fontSize: 13, fontWeight: "500" },
+  error: { fontSize: 12, fontWeight: "500" },
   input: {
     height: 48,
     borderWidth: 1,

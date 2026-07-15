@@ -22,6 +22,8 @@ const WEATHER_OPTS = [
 ];
 const WEATHER_ICON: Record<string, string> = { "Güneşli": "sun", "Bulutlu": "cloud", "Yağmurlu": "cloud-rain", "Karlı": "cloud-snow" };
 
+type FormErrors = Partial<Record<"projectId" | "date" | "workDone", string>>;
+
 export default function SiteDiaryScreen() {
   const colors = useColors();
   const qc = useQueryClient();
@@ -31,6 +33,7 @@ export default function SiteDiaryScreen() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<SiteDiaryEntry | null>(null);
   const [form, setForm] = useState<Partial<SiteDiaryEntry>>(EMPTY);
+  const [errors, setErrors] = useState<FormErrors>({});
 
   const { data, isLoading, refetch, isRefetching } = useQuery({ queryKey: ["site-diary"], queryFn: () => api.get<SiteDiaryEntry[]>("/site-diary") });
   const { data: projects } = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
@@ -39,12 +42,12 @@ export default function SiteDiaryScreen() {
 
   const createMutation = useMutation({
     mutationFn: (body: Partial<SiteDiaryEntry>) => api.post("/site-diary", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["site-diary"] }); setShowForm(false); setForm(EMPTY); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["site-diary"] }); setShowForm(false); setForm(EMPTY); setErrors({}); },
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Oluşturulamadı."),
   });
   const updateMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<SiteDiaryEntry> }) => api.patch(`/site-diary/${id}`, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["site-diary"] }); setShowForm(false); setEditing(null); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["site-diary"] }); setShowForm(false); setEditing(null); setErrors({}); },
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Güncelleme başarısız."),
   });
   const deleteMutation = useMutation({
@@ -52,18 +55,27 @@ export default function SiteDiaryScreen() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["site-diary"] }),
   });
 
-  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
-  const openEdit = (e: SiteDiaryEntry) => { setEditing(e); setForm({ ...e }); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setErrors({}); setShowForm(true); };
+  const openEdit = (e: SiteDiaryEntry) => { setEditing(e); setForm({ ...e }); setErrors({}); setShowForm(true); };
   const confirmDelete = (e: SiteDiaryEntry) => {
     Alert.alert("Sil", `${e.date} tarihli kaydı silmek istiyor musunuz?`, [
       { text: "İptal", style: "cancel" },
       { text: "Sil", style: "destructive", onPress: () => deleteMutation.mutate(String(e.id)) },
     ]);
   };
+
+  const validate = (): FormErrors => {
+    const errs: FormErrors = {};
+    if (!form.projectId) errs.projectId = "Proje seçilmelidir.";
+    if (!form.date) errs.date = "Tarih gereklidir.";
+    if (!form.workDone?.trim()) errs.workDone = "Yapılan işler gereklidir.";
+    return errs;
+  };
+
   const handleSave = () => {
-    if (!form.projectId) { Alert.alert("Hata", "Proje seçilmelidir."); return; }
-    if (!form.date) { Alert.alert("Hata", "Tarih gereklidir."); return; }
-    if (!form.workDone) { Alert.alert("Hata", "Yapılan işler gereklidir."); return; }
+    const errs = validate();
+    if (Object.keys(errs).length > 0) { setErrors(errs); return; }
+    setErrors({});
     const body: any = {
       ...form,
       weather: form.weather || null,
@@ -85,6 +97,13 @@ export default function SiteDiaryScreen() {
       setShowForm(true);
     }
   }, [urlOpenForm]);
+
+  const setField = <K extends keyof Partial<SiteDiaryEntry>>(key: K, value: Partial<SiteDiaryEntry>[K]) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (errors[key as keyof FormErrors]) {
+      setErrors((e) => { const next = { ...e }; delete next[key as keyof FormErrors]; return next; });
+    }
+  };
 
   if (isLoading) return <LoadingScreen />;
 
@@ -137,15 +156,15 @@ export default function SiteDiaryScreen() {
       <TouchableOpacity style={[styles.fab, { backgroundColor: colors.primary }]} onPress={openCreate}>
         <Feather name="plus" size={26} color="#fff" />
       </TouchableOpacity>
-      <FormSheet visible={showForm} title={editing ? "Kaydı Düzenle" : "Yeni Şantiye Kaydı"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} required />
-        <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
-        <FieldSelect label="Hava Durumu" value={form.weather ?? ""} options={[{ label: "Seçin", value: "" }, ...WEATHER_OPTS]} onSelect={(v) => setForm({ ...form, weather: v })} />
-        <FieldInput label="Yapılan İşler" value={form.workDone ?? ""} onChangeText={(v) => setForm({ ...form, workDone: v })} multiline placeholder="Bugün yapılan çalışmalar..." required />
-        <FieldInput label="Kullanılan Malzemeler" value={form.materialsUsed ?? ""} onChangeText={(v) => setForm({ ...form, materialsUsed: v })} multiline placeholder="Kullanılan malzemeler..." />
-        <FieldInput label="İşçi Sayısı" value={form.totalWorkers != null ? String(form.totalWorkers) : ""} onChangeText={(v) => setForm({ ...form, totalWorkers: parseInt(v) || undefined })} keyboardType="number-pad" placeholder="0" hint="Puantaj kaydı varsa otomatik hesaplanır" />
-        <FieldInput label="Sorunlar" value={form.issues ?? ""} onChangeText={(v) => setForm({ ...form, issues: v })} multiline placeholder="Karşılaşılan sorunlar..." />
-        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setForm({ ...form, notes: v })} multiline placeholder="Genel notlar..." />
+      <FormSheet visible={showForm} title={editing ? "Kaydı Düzenle" : "Yeni Şantiye Kaydı"} onClose={() => { setShowForm(false); setEditing(null); setErrors({}); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setField("projectId", v || undefined)} required error={errors.projectId} />
+        <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setField("date", v)} placeholder="YYYY-MM-DD" required error={errors.date} />
+        <FieldSelect label="Hava Durumu" value={form.weather ?? ""} options={[{ label: "Seçin", value: "" }, ...WEATHER_OPTS]} onSelect={(v) => setField("weather", v)} />
+        <FieldInput label="Yapılan İşler" value={form.workDone ?? ""} onChangeText={(v) => setField("workDone", v)} multiline placeholder="Bugün yapılan çalışmalar..." required error={errors.workDone} />
+        <FieldInput label="Kullanılan Malzemeler" value={form.materialsUsed ?? ""} onChangeText={(v) => setField("materialsUsed", v)} multiline placeholder="Kullanılan malzemeler..." />
+        <FieldInput label="İşçi Sayısı" value={form.totalWorkers != null ? String(form.totalWorkers) : ""} onChangeText={(v) => setField("totalWorkers", parseInt(v) || undefined)} keyboardType="number-pad" placeholder="0" hint="Puantaj kaydı varsa otomatik hesaplanır" />
+        <FieldInput label="Sorunlar" value={form.issues ?? ""} onChangeText={(v) => setField("issues", v)} multiline placeholder="Karşılaşılan sorunlar..." />
+        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setField("notes", v)} multiline placeholder="Genel notlar..." />
       </FormSheet>
     </View>
   );

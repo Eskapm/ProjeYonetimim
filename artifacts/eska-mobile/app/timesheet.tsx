@@ -24,6 +24,8 @@ const IS_GRUBU_OPTS = [
 
 const EMPTY: Partial<TimesheetEntry> = { date: new Date().toISOString().split("T")[0], isGrubu: "", workerCount: undefined, hours: "8", notes: "", subcontractorId: null };
 
+type FormErrors = Partial<Record<"projectId" | "isGrubu" | "date" | "workerCount" | "hours", string>>;
+
 export default function TimesheetScreen() {
   const colors = useColors();
   const qc = useQueryClient();
@@ -33,6 +35,7 @@ export default function TimesheetScreen() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<TimesheetEntry | null>(null);
   const [form, setForm] = useState<Partial<TimesheetEntry>>(EMPTY);
+  const [errors, setErrors] = useState<FormErrors>({});
 
   const { data, isLoading, refetch, isRefetching } = useQuery({ queryKey: ["timesheets"], queryFn: () => api.get<TimesheetEntry[]>("/timesheets") });
   const { data: projects } = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
@@ -44,12 +47,12 @@ export default function TimesheetScreen() {
 
   const createMutation = useMutation({
     mutationFn: (body: Partial<TimesheetEntry>) => api.post("/timesheets", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["timesheets"] }); setShowForm(false); setForm(EMPTY); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["timesheets"] }); setShowForm(false); setForm(EMPTY); setErrors({}); },
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Oluşturulamadı."),
   });
   const updateMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<TimesheetEntry> }) => api.patch(`/timesheets/${id}`, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["timesheets"] }); setShowForm(false); setEditing(null); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["timesheets"] }); setShowForm(false); setEditing(null); setErrors({}); },
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Güncelleme başarısız."),
   });
   const deleteMutation = useMutation({
@@ -57,20 +60,29 @@ export default function TimesheetScreen() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["timesheets"] }),
   });
 
-  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
-  const openEdit = (e: TimesheetEntry) => { setEditing(e); setForm({ ...e, subcontractorId: e.subcontractorId ?? null }); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setErrors({}); setShowForm(true); };
+  const openEdit = (e: TimesheetEntry) => { setEditing(e); setForm({ ...e, subcontractorId: e.subcontractorId ?? null }); setErrors({}); setShowForm(true); };
   const confirmDelete = (e: TimesheetEntry) => {
     Alert.alert("Sil", `${e.isGrubu} - ${e.date} kaydı silinsin mi?`, [
       { text: "İptal", style: "cancel" },
       { text: "Sil", style: "destructive", onPress: () => deleteMutation.mutate(String(e.id)) },
     ]);
   };
+
+  const validate = (): FormErrors => {
+    const errs: FormErrors = {};
+    if (!form.projectId) errs.projectId = "Proje seçilmelidir.";
+    if (!form.isGrubu) errs.isGrubu = "İş grubu gereklidir.";
+    if (!form.date) errs.date = "Tarih gereklidir.";
+    if (form.workerCount == null || isNaN(form.workerCount)) errs.workerCount = "İşçi sayısı gereklidir.";
+    if (!form.hours) errs.hours = "Çalışma saati gereklidir.";
+    return errs;
+  };
+
   const handleSave = () => {
-    if (!form.projectId) { Alert.alert("Hata", "Proje seçilmelidir."); return; }
-    if (!form.isGrubu) { Alert.alert("Hata", "İş grubu gereklidir."); return; }
-    if (!form.date) { Alert.alert("Hata", "Tarih gereklidir."); return; }
-    if (form.workerCount == null || isNaN(form.workerCount)) { Alert.alert("Hata", "İşçi sayısı gereklidir."); return; }
-    if (!form.hours) { Alert.alert("Hata", "Çalışma saati gereklidir."); return; }
+    const errs = validate();
+    if (Object.keys(errs).length > 0) { setErrors(errs); return; }
+    setErrors({});
     const body: any = { ...form, subcontractorId: form.subcontractorId || null, notes: form.notes || null };
     if (editing) updateMutation.mutate({ id: String(editing.id), body });
     else createMutation.mutate(body);
@@ -85,6 +97,13 @@ export default function TimesheetScreen() {
       setShowForm(true);
     }
   }, [urlOpenForm]);
+
+  const setField = <K extends keyof Partial<TimesheetEntry>>(key: K, value: Partial<TimesheetEntry>[K]) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (errors[key as keyof FormErrors]) {
+      setErrors((e) => { const next = { ...e }; delete next[key as keyof FormErrors]; return next; });
+    }
+  };
 
   const totalWorkers = (data ?? []).reduce((s, e) => s + (e.workerCount ?? 0), 0);
   const totalHours = (data ?? []).reduce((s, e) => s + parseFloat(e.hours ?? "0"), 0);
@@ -138,14 +157,14 @@ export default function TimesheetScreen() {
       <TouchableOpacity style={[styles.fab, { backgroundColor: colors.primary }]} onPress={openCreate}>
         <Feather name="plus" size={26} color="#fff" />
       </TouchableOpacity>
-      <FormSheet visible={showForm} title={editing ? "Kaydı Düzenle" : "Yeni Puantaj"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} required />
-        <FieldSelect label="İş Grubu" value={form.isGrubu ?? ""} options={IS_GRUBU_OPTS} onSelect={(v) => setForm({ ...form, isGrubu: v })} required />
-        <FieldSelect label="Taşeron" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subcontractorOptions} onSelect={(v) => setForm({ ...form, subcontractorId: v || null })} />
-        <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
-        <FieldInput label="İşçi Sayısı" value={form.workerCount != null ? String(form.workerCount) : ""} onChangeText={(v) => setForm({ ...form, workerCount: parseInt(v) || undefined })} keyboardType="number-pad" placeholder="0" required />
-        <FieldInput label="Çalışma Süresi (saat)" value={form.hours ?? ""} onChangeText={(v) => setForm({ ...form, hours: v })} keyboardType="decimal-pad" placeholder="8" required />
-        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setForm({ ...form, notes: v })} multiline placeholder="Notlar..." />
+      <FormSheet visible={showForm} title={editing ? "Kaydı Düzenle" : "Yeni Puantaj"} onClose={() => { setShowForm(false); setEditing(null); setErrors({}); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setField("projectId", v || undefined)} required error={errors.projectId} />
+        <FieldSelect label="İş Grubu" value={form.isGrubu ?? ""} options={IS_GRUBU_OPTS} onSelect={(v) => setField("isGrubu", v)} required error={errors.isGrubu} />
+        <FieldSelect label="Taşeron" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subcontractorOptions} onSelect={(v) => setField("subcontractorId", v || null)} />
+        <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setField("date", v)} placeholder="YYYY-MM-DD" required error={errors.date} />
+        <FieldInput label="İşçi Sayısı" value={form.workerCount != null ? String(form.workerCount) : ""} onChangeText={(v) => setField("workerCount", parseInt(v) || undefined)} keyboardType="number-pad" placeholder="0" required error={errors.workerCount} />
+        <FieldInput label="Çalışma Süresi (saat)" value={form.hours ?? ""} onChangeText={(v) => setField("hours", v)} keyboardType="decimal-pad" placeholder="8" required error={errors.hours} />
+        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setField("notes", v)} multiline placeholder="Notlar..." />
       </FormSheet>
     </View>
   );
