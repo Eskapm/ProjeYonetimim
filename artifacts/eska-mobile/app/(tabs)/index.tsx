@@ -88,13 +88,13 @@ export default function HomeScreen() {
   const isRefreshing = false;
 
   const activeProjects = (projects ?? []).filter(
-    (p) => p.status === "active"
+    (p) => p.status === "Devam Ediyor"
   ).length;
   const totalIncome = (transactions ?? [])
-    .filter((t) => t.type === "income")
+    .filter((t) => t.type === "Gelir")
     .reduce((sum, t) => sum + parseFloat(t.amount ?? "0"), 0);
   const totalExpense = (transactions ?? [])
-    .filter((t) => t.type === "expense")
+    .filter((t) => t.type === "Gider")
     .reduce((sum, t) => sum + parseFloat(t.amount ?? "0"), 0);
 
   const recentTransactions = (transactions ?? []).slice(0, 5);
@@ -229,17 +229,17 @@ export default function HomeScreen() {
                   styles.txIcon,
                   {
                     backgroundColor:
-                      tx.type === "income"
+                      tx.type === "Gelir"
                         ? colors.success + "20"
                         : colors.destructive + "20",
                   },
                 ]}
               >
                 <Feather
-                  name={tx.type === "income" ? "trending-up" : "trending-down"}
+                  name={tx.type === "Gelir" ? "trending-up" : "trending-down"}
                   size={18}
                   color={
-                    tx.type === "income" ? colors.success : colors.destructive
+                    tx.type === "Gelir" ? colors.success : colors.destructive
                   }
                 />
               </View>
@@ -259,13 +259,13 @@ export default function HomeScreen() {
                   styles.txAmount,
                   {
                     color:
-                      tx.type === "income"
+                      tx.type === "Gelir"
                         ? colors.success
                         : colors.destructive,
                   },
                 ]}
               >
-                {tx.type === "income" ? "+" : "-"}
+                {tx.type === "Gelir" ? "+" : "-"}
                 {formatCurrency(parseFloat(tx.amount))}
               </Text>
             </View>

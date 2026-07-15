@@ -1,18 +1,10 @@
 import { BlurView } from "expo-blur";
-import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { Tabs } from "expo-router";
-import { Icon, Label, NativeTabs } from "expo-router/unstable-native-tabs";
 import { SymbolView } from "expo-symbols";
 import { Feather } from "@expo/vector-icons";
 import React from "react";
 import { Platform, StyleSheet, View, useColorScheme } from "react-native";
 import { useColors } from "@/hooks/useColors";
-
-function NativeTabLayout() {
-  return (
-    <ClassicTabLayout />
-  );
-}
 
 function ClassicTabLayout() {
   const colors = useColors();
@@ -29,7 +21,7 @@ function ClassicTabLayout() {
         headerShown: true,
         headerStyle: { backgroundColor: colors.primary },
         headerTintColor: colors.primaryForeground,
-        headerTitleStyle: { fontWeight: "600" as const },
+        headerTitleStyle: { fontWeight: "600" as const, fontSize: 17 },
         tabBarStyle: {
           position: "absolute",
           backgroundColor: isIOS ? "transparent" : colors.card,
@@ -46,9 +38,7 @@ function ClassicTabLayout() {
               style={StyleSheet.absoluteFill}
             />
           ) : isWeb ? (
-            <View
-              style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]}
-            />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.card }]} />
           ) : null,
       }}
     >
@@ -79,37 +69,40 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="transactions"
         options={{
-          title: "İşlemler",
+          title: "Mali",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="banknote" tintColor={color} size={24} />
             ) : (
               <Feather name="dollar-sign" size={22} color={color} />
             ),
+          headerTitle: "Mali İşler",
         }}
       />
       <Tabs.Screen
         name="sitediary"
         options={{
-          title: "Şantiye",
+          title: "Saha",
           tabBarIcon: ({ color }) =>
             isIOS ? (
-              <SymbolView name="book" tintColor={color} size={24} />
+              <SymbolView name="hammer" tintColor={color} size={24} />
             ) : (
-              <Feather name="book-open" size={22} color={color} />
+              <Feather name="tool" size={22} color={color} />
             ),
+          headerTitle: "Saha Yönetimi",
         }}
       />
       <Tabs.Screen
         name="timesheet"
         options={{
-          title: "Puantaj",
+          title: "Daha Fazlası",
           tabBarIcon: ({ color }) =>
             isIOS ? (
-              <SymbolView name="clock" tintColor={color} size={24} />
+              <SymbolView name="ellipsis" tintColor={color} size={24} />
             ) : (
-              <Feather name="clock" size={22} color={color} />
+              <Feather name="more-horizontal" size={22} color={color} />
             ),
+          headerTitle: "Daha Fazlası",
         }}
       />
     </Tabs>
@@ -117,8 +110,5 @@ function ClassicTabLayout() {
 }
 
 export default function TabLayout() {
-  if (isLiquidGlassAvailable()) {
-    return <NativeTabLayout />;
-  }
   return <ClassicTabLayout />;
 }

@@ -29,15 +29,52 @@ function RootLayoutNav() {
     const inTabsGroup = segments[0] === "(tabs)";
     if (!user && inTabsGroup) {
       router.replace("/login");
-    } else if (user && !inTabsGroup) {
+    } else if (user && !inTabsGroup && segments[0] !== "login") {
       router.replace("/(tabs)");
     }
   }, [user, isLoading, segments]);
 
+  const headerStyle = { backgroundColor: "#0d6dc5" } as const;
+  const headerTintColor = "#ffffff";
+  const headerTitleStyle = { fontWeight: "600" as const, fontSize: 17 };
+
   return (
-    <Stack screenOptions={{ headerBackTitle: "Geri" }}>
+    <Stack
+      screenOptions={{
+        headerBackTitle: "Geri",
+        headerStyle,
+        headerTintColor,
+        headerTitleStyle,
+      }}
+    >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false }} />
+
+      {/* Finance module screens */}
+      <Stack.Screen name="transactions" options={{ title: "İşlemler" }} />
+      <Stack.Screen name="invoices" options={{ title: "Faturalar" }} />
+      <Stack.Screen name="budget" options={{ title: "Bütçe" }} />
+      <Stack.Screen name="contracts" options={{ title: "Sözleşmeler" }} />
+      <Stack.Screen name="hakedis" options={{ title: "Hakediş" }} />
+      <Stack.Screen name="payment-plans" options={{ title: "Ödeme Planları" }} />
+      <Stack.Screen name="reports" options={{ title: "Raporlar" }} />
+
+      {/* Field module screens */}
+      <Stack.Screen name="site-diary" options={{ title: "Şantiye Defteri" }} />
+      <Stack.Screen name="timesheet" options={{ title: "Puantaj" }} />
+      <Stack.Screen name="work-schedule" options={{ title: "İş Programı" }} />
+
+      {/* People / Other */}
+      <Stack.Screen name="customers" options={{ title: "Müşteriler" }} />
+      <Stack.Screen name="subcontractors" options={{ title: "Taşeronlar" }} />
+      <Stack.Screen name="documents" options={{ title: "Dokümanlar" }} />
+      <Stack.Screen name="team" options={{ title: "Takım" }} />
+      <Stack.Screen name="subscription" options={{ title: "Abonelik" }} />
+      <Stack.Screen name="admin" options={{ title: "Admin Paneli" }} />
+
+      {/* Project detail */}
+      <Stack.Screen name="project/[id]" options={{ title: "Proje Detayı" }} />
+
       <Stack.Screen name="+not-found" />
     </Stack>
   );

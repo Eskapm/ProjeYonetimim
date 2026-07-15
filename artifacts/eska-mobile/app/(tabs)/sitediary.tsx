@@ -1,181 +1,111 @@
-import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import React from "react";
-import {
-  FlatList,
-  Platform,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Card } from "@/components/Card";
-import { EmptyState } from "@/components/EmptyState";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { HubMenuItem } from "@/components/HubMenuItem";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
-import { SiteDiaryEntry } from "@/lib/types";
+import { SiteDiaryEntry, Task, TimesheetEntry } from "@/lib/types";
 
-const WEATHER_ICON: Record<string, string> = {
-  sunny: "sun",
-  cloudy: "cloud",
-  rainy: "cloud-rain",
-  snowy: "cloud-snow",
-  windy: "wind",
-  stormy: "cloud-lightning",
-};
-
-const WEATHER_LABEL: Record<string, string> = {
-  sunny: "Güneşli",
-  cloudy: "Bulutlu",
-  rainy: "Yağmurlu",
-  snowy: "Karlı",
-  windy: "Rüzgarlı",
-  stormy: "Fırtınalı",
-};
-
-export default function SiteDiaryScreen() {
+export default function FieldHub() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
 
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data: diary } = useQuery({
     queryKey: ["site-diary"],
     queryFn: () => api.get<SiteDiaryEntry[]>("/site-diary"),
   });
+  const { data: timesheets } = useQuery({
+    queryKey: ["timesheets"],
+    queryFn: () => api.get<TimesheetEntry[]>("/timesheets"),
+  });
+  const { data: tasks } = useQuery({
+    queryKey: ["tasks"],
+    queryFn: () => api.get<Task[]>("/tasks"),
+  });
 
-  const paddingBottom =
-    Platform.OS === "web" ? 34 + 84 : insets.bottom + 90;
+  const activeTasks = (tasks ?? []).filter(
+    (t) => t.status === "Devam Ediyor"
+  ).length;
 
-  if (isLoading) return <LoadingScreen />;
-
-  return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <FlatList
-        data={data ?? []}
-        keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={[styles.list, { paddingBottom }]}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
-            tintColor={colors.primary}
-          />
-        }
-        ListEmptyComponent={
-          <EmptyState
-            icon="book-open"
-            title="Şantiye günlüğü boş"
-            subtitle="Henüz kayıt eklenmemiş."
-          />
-        }
-        renderItem={({ item }) => <DiaryCard entry={item} />}
-      />
-    </View>
-  );
-}
-
-function DiaryCard({ entry }: { entry: SiteDiaryEntry }) {
-  const colors = useColors();
-  const weatherIcon = entry.weather
-    ? (WEATHER_ICON[entry.weather] ?? "cloud")
-    : null;
-  const weatherLabel = entry.weather
-    ? (WEATHER_LABEL[entry.weather] ?? entry.weather)
-    : null;
+  const paddingBottom = Platform.OS === "web" ? 34 + 84 : insets.bottom + 90;
 
   return (
-    <Card>
-      <View style={styles.cardHeader}>
-        <View style={styles.dateRow}>
-          <Feather name="calendar" size={14} color={colors.primary} />
-          <Text style={[styles.date, { color: colors.primary }]}>
-            {entry.date}
+    <ScrollView
+      style={[styles.root, { backgroundColor: colors.background }]}
+      contentContainerStyle={[styles.container, { paddingBottom }]}
+    >
+      {/* Summary */}
+      <View style={styles.summary}>
+        <View style={[styles.summaryCard, { backgroundColor: colors.accent, borderRadius: colors.radius }]}>
+          <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>
+            Şantiye Kaydı
+          </Text>
+          <Text style={[styles.summaryValue, { color: colors.foreground }]}>
+            {diary?.length ?? 0}
           </Text>
         </View>
-        {weatherLabel && (
-          <View style={[styles.weatherBadge, { backgroundColor: colors.accent }]}>
-            <Feather
-              name={weatherIcon as any}
-              size={13}
-              color={colors.mutedForeground}
-            />
-            <Text style={[styles.weatherText, { color: colors.mutedForeground }]}>
-              {weatherLabel}
-            </Text>
-          </View>
-        )}
+        <View style={[styles.summaryCard, { backgroundColor: colors.accent, borderRadius: colors.radius }]}>
+          <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>
+            Aktif Görev
+          </Text>
+          <Text style={[styles.summaryValue, { color: colors.foreground }]}>
+            {activeTasks}
+          </Text>
+        </View>
+        <View style={[styles.summaryCard, { backgroundColor: colors.accent, borderRadius: colors.radius }]}>
+          <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>
+            Puantaj
+          </Text>
+          <Text style={[styles.summaryValue, { color: colors.foreground }]}>
+            {timesheets?.length ?? 0}
+          </Text>
+        </View>
       </View>
 
-      {entry.notes && (
-        <Text style={[styles.notes, { color: colors.foreground }]}>
-          {entry.notes}
-        </Text>
-      )}
+      <Text style={[styles.section, { color: colors.foreground }]}>
+        Saha Modülleri
+      </Text>
 
-      {entry.workDone && (
-        <View style={styles.section}>
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-            Yapılan İşler
-          </Text>
-          <Text style={[styles.sectionText, { color: colors.foreground }]}>
-            {entry.workDone}
-          </Text>
-        </View>
-      )}
-
-      {entry.issues && (
-        <View style={styles.section}>
-          <Text style={[styles.sectionLabel, { color: colors.destructive }]}>
-            Sorunlar
-          </Text>
-          <Text style={[styles.sectionText, { color: colors.foreground }]}>
-            {entry.issues}
-          </Text>
-        </View>
-      )}
-
-      {entry.workerCount != null && (
-        <View style={styles.footerRow}>
-          <Feather name="users" size={13} color={colors.mutedForeground} />
-          <Text style={[styles.footerText, { color: colors.mutedForeground }]}>
-            {entry.workerCount} işçi
-          </Text>
-        </View>
-      )}
-    </Card>
+      <HubMenuItem
+        icon="book-open"
+        label="Şantiye Defteri"
+        subtitle="Günlük saha kayıtları"
+        route="/site-diary"
+        color="#0891b2"
+      />
+      <HubMenuItem
+        icon="clock"
+        label="Puantaj"
+        subtitle="İşçi çalışma saatleri"
+        route="/timesheet"
+        color="#059669"
+      />
+      <HubMenuItem
+        icon="check-square"
+        label="İş Programı"
+        subtitle="Görevler ve ilerleme takibi"
+        route="/work-schedule"
+        color={colors.primary}
+        badge={activeTasks > 0 ? activeTasks : undefined}
+      />
+      <HubMenuItem
+        icon="trending-up"
+        label="Hakediş"
+        subtitle="Taşeron ilerlemeleri"
+        route="/hakedis"
+        color="#dc2626"
+      />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  list: { paddingHorizontal: 16, paddingTop: 12 },
-  cardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  dateRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  date: { fontSize: 14, fontWeight: "600" },
-  weatherBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 20,
-  },
-  weatherText: { fontSize: 12 },
-  notes: { fontSize: 14, lineHeight: 20, marginBottom: 10 },
-  section: { marginTop: 8, gap: 2 },
-  sectionLabel: { fontSize: 12, fontWeight: "600" },
-  sectionText: { fontSize: 13, lineHeight: 18 },
-  footerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 12,
-  },
-  footerText: { fontSize: 12 },
+  container: { padding: 16 },
+  summary: { flexDirection: "row", gap: 10, marginBottom: 20 },
+  summaryCard: { flex: 1, padding: 12, gap: 4 },
+  summaryLabel: { fontSize: 11, fontWeight: "500" },
+  summaryValue: { fontSize: 22, fontWeight: "700" },
+  section: { fontSize: 13, fontWeight: "600", marginBottom: 10, marginTop: 4, opacity: 0.6, textTransform: "uppercase", letterSpacing: 0.5 },
 });

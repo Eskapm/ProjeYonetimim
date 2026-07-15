@@ -1,138 +1,194 @@
-import { Feather } from "@expo/vector-icons";
+import { useAuth } from "@/context/AuthContext";
+import { useColors } from "@/hooks/useColors";
+import { api } from "@/lib/api";
+import { HubMenuItem } from "@/components/HubMenuItem";
 import { useQuery } from "@tanstack/react-query";
+import { router } from "expo-router";
 import React from "react";
 import {
-  FlatList,
+  Alert,
+  Image,
   Platform,
-  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Card } from "@/components/Card";
-import { EmptyState } from "@/components/EmptyState";
-import { LoadingScreen } from "@/components/LoadingScreen";
-import { useColors } from "@/hooks/useColors";
-import { api } from "@/lib/api";
-import { TimesheetEntry } from "@/lib/types";
+import { Feather } from "@expo/vector-icons";
 
-export default function TimesheetScreen() {
+export default function MoreHub() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { user, logout } = useAuth();
 
-  const { data, isLoading, refetch, isRefetching } = useQuery({
-    queryKey: ["timesheets"],
-    queryFn: () => api.get<TimesheetEntry[]>("/timesheets"),
+  const { data: customers } = useQuery({
+    queryKey: ["customers"],
+    queryFn: () => api.get<any[]>("/customers"),
+  });
+  const { data: subcontractors } = useQuery({
+    queryKey: ["subcontractors"],
+    queryFn: () => api.get<any[]>("/subcontractors"),
   });
 
-  const paddingBottom =
-    Platform.OS === "web" ? 34 + 84 : insets.bottom + 90;
+  const paddingBottom = Platform.OS === "web" ? 34 + 84 : insets.bottom + 90;
 
-  if (isLoading) return <LoadingScreen />;
+  const handleLogout = () => {
+    Alert.alert("Çıkış", "Oturumu kapatmak istediğinize emin misiniz?", [
+      { text: "İptal", style: "cancel" },
+      { text: "Çıkış Yap", style: "destructive", onPress: logout },
+    ]);
+  };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <FlatList
-        data={data ?? []}
-        keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={[styles.list, { paddingBottom }]}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
-            tintColor={colors.primary}
-          />
-        }
-        ListEmptyComponent={
-          <EmptyState
-            icon="clock"
-            title="Puantaj kaydı yok"
-            subtitle="Henüz puantaj eklenmemiş."
-          />
-        }
-        renderItem={({ item }) => <TimesheetCard entry={item} />}
-      />
-    </View>
-  );
-}
-
-function TimesheetCard({ entry }: { entry: TimesheetEntry }) {
-  const colors = useColors();
-  return (
-    <Card>
-      <View style={styles.row}>
-        <View
-          style={[
-            styles.icon,
-            {
-              backgroundColor: colors.primary + "15",
-              borderRadius: 10,
-            },
-          ]}
-        >
-          <Feather name="clock" size={20} color={colors.primary} />
+    <ScrollView
+      style={[styles.root, { backgroundColor: colors.background }]}
+      contentContainerStyle={[styles.container, { paddingBottom }]}
+    >
+      {/* User Card */}
+      <View
+        style={[
+          styles.userCard,
+          {
+            backgroundColor: colors.primary,
+            borderRadius: colors.radius,
+          },
+        ]}
+      >
+        <View style={styles.userAvatar}>
+          <Text style={styles.userAvatarText}>
+            {(user?.firstName?.[0] ?? user?.username?.[0] ?? "E").toUpperCase()}
+          </Text>
         </View>
-        <View style={styles.info}>
-          <Text style={[styles.name, { color: colors.foreground }]}>
-            {entry.workerName ?? "Bilinmeyen İşçi"}
+        <View style={styles.userInfo}>
+          <Text style={styles.userName}>
+            {user?.firstName
+              ? `${user.firstName} ${user?.lastName ?? ""}`
+              : user?.username ?? "Kullanıcı"}
           </Text>
-          <View style={styles.metaRow}>
-            <Feather name="calendar" size={12} color={colors.mutedForeground} />
-            <Text style={[styles.meta, { color: colors.mutedForeground }]}>
-              {entry.date}
-            </Text>
-          </View>
-          {entry.description && (
-            <Text
-              style={[styles.desc, { color: colors.mutedForeground }]}
-              numberOfLines={2}
-            >
-              {entry.description}
-            </Text>
-          )}
-        </View>
-        <View
-          style={[
-            styles.hours,
-            {
-              backgroundColor: colors.accent,
-              borderRadius: colors.radius - 2,
-            },
-          ]}
-        >
-          <Text style={[styles.hoursValue, { color: colors.primary }]}>
-            {parseFloat(entry.hoursWorked).toFixed(1)}
-          </Text>
-          <Text style={[styles.hoursLabel, { color: colors.mutedForeground }]}>
-            saat
-          </Text>
+          <Text style={styles.userRole}>{user?.email ?? ""}</Text>
         </View>
       </View>
-    </Card>
+
+      <Text style={[styles.section, { color: colors.foreground }]}>
+        Kişiler
+      </Text>
+
+      <HubMenuItem
+        icon="users"
+        label="Müşteriler"
+        subtitle="Müşteri yönetimi"
+        route="/customers"
+        color={colors.primary}
+        badge={customers?.length}
+      />
+      <HubMenuItem
+        icon="tool"
+        label="Taşeronlar"
+        subtitle="Taşeron ve tedarikçi yönetimi"
+        route="/subcontractors"
+        color="#d4820a"
+        badge={subcontractors?.length}
+      />
+
+      <Text style={[styles.section, { color: colors.foreground }]}>
+        Diğer
+      </Text>
+
+      <HubMenuItem
+        icon="folder"
+        label="Dokümanlar"
+        subtitle="Proje dosya ve belgeleri"
+        route="/documents"
+        color="#0891b2"
+      />
+      <HubMenuItem
+        icon="pie-chart"
+        label="Raporlar"
+        subtitle="Analitik ve grafikler"
+        route="/reports"
+        color="#7c3aed"
+      />
+      <HubMenuItem
+        icon="users"
+        label="Takım"
+        subtitle="Organizasyon ve ekip yönetimi"
+        route="/team"
+        color="#059669"
+      />
+      <HubMenuItem
+        icon="credit-card"
+        label="Abonelik"
+        subtitle="Plan ve fatura bilgileri"
+        route="/subscription"
+        color="#dc2626"
+      />
+
+      {user?.role === "admin" && (
+        <>
+          <Text style={[styles.section, { color: colors.foreground }]}>
+            Yönetim
+          </Text>
+          <HubMenuItem
+            icon="settings"
+            label="Admin Paneli"
+            subtitle="Sistem yönetimi"
+            route="/admin"
+            color="#6b7a8d"
+          />
+        </>
+      )}
+
+      {/* Logout */}
+      <TouchableOpacity
+        style={[
+          styles.logoutBtn,
+          { borderColor: colors.destructive + "40", borderRadius: colors.radius },
+        ]}
+        onPress={handleLogout}
+        activeOpacity={0.75}
+      >
+        <Feather name="log-out" size={18} color={colors.destructive} />
+        <Text style={[styles.logoutText, { color: colors.destructive }]}>
+          Çıkış Yap
+        </Text>
+      </TouchableOpacity>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  list: { paddingHorizontal: 16, paddingTop: 12 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  icon: {
-    width: 44,
-    height: 44,
+  container: { padding: 16, gap: 0 },
+  userCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 16,
+    marginBottom: 20,
+    gap: 14,
+  },
+  userAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(255,255,255,0.25)",
     alignItems: "center",
     justifyContent: "center",
   },
-  info: { flex: 1 },
-  name: { fontSize: 15, fontWeight: "600" },
-  metaRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
-  meta: { fontSize: 12 },
-  desc: { fontSize: 12, marginTop: 4, lineHeight: 16 },
-  hours: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  userAvatarText: { fontSize: 20, fontWeight: "700", color: "#fff" },
+  userInfo: { flex: 1 },
+  userName: { fontSize: 16, fontWeight: "600", color: "#fff" },
+  userRole: { fontSize: 12, color: "rgba(255,255,255,0.75)", marginTop: 2 },
+  section: { fontSize: 13, fontWeight: "600", marginBottom: 10, marginTop: 8, opacity: 0.6, textTransform: "uppercase", letterSpacing: 0.5 },
+  logoutBtn: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    padding: 14,
+    borderWidth: 1,
+    marginTop: 16,
   },
-  hoursValue: { fontSize: 20, fontWeight: "700" },
-  hoursLabel: { fontSize: 11, marginTop: 1 },
+  logoutText: { fontSize: 15, fontWeight: "600" },
 });
