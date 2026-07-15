@@ -228,7 +228,9 @@ export default function AuthPage() {
       <div className="flex-1 flex items-center justify-center p-8 bg-background">
         <div className="w-full max-w-md space-y-6">
           <div className="flex flex-col items-center mb-8">
-            <img src={logoUrl} alt="ESKA Logo" className="h-[13.5rem] w-auto object-contain" />
+            <div className="overflow-hidden flex justify-center" style={{ height: '6.5rem' }}>
+              <img src={logoUrl} alt="ESKA Logo" className="h-[13.5rem] w-auto" />
+            </div>
             <p className="text-lg font-medium text-foreground mt-4">İnşaat Proje Yönetim Sistemi</p>
           </div>
 
@@ -659,7 +661,7 @@ export default function AuthPage() {
           <h2 className="text-4xl font-bold">İnşaat Projeleri Yönetimi</h2>
           <div className="space-y-4 text-muted-foreground">
             <p className="text-lg">
-              Eska Yapı Mühendislik İnşaat için özel olarak tasarlanmış kapsamlı proje yönetim
+              Eska Yapı Mühendislik İnşaat Ltd. Şti. için özel olarak tasarlanmış kapsamlı proje yönetim
               sistemi.
             </p>
             <ul className="space-y-2 text-left">
