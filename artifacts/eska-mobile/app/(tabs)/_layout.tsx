@@ -10,28 +10,7 @@ import { useColors } from "@/hooks/useColors";
 
 function NativeTabLayout() {
   return (
-    <NativeTabs>
-      <NativeTabs.Trigger name="index">
-        <Icon sf={{ default: "house", selected: "house.fill" }} />
-        <Label>Ana Sayfa</Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="projects">
-        <Icon sf={{ default: "building.2", selected: "building.2.fill" }} />
-        <Label>Projeler</Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="transactions">
-        <Icon sf={{ default: "banknote", selected: "banknote.fill" }} />
-        <Label>İşlemler</Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="sitediary">
-        <Icon sf={{ default: "book", selected: "book.fill" }} />
-        <Label>Şantiye</Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="timesheet">
-        <Icon sf={{ default: "clock", selected: "clock.fill" }} />
-        <Label>Puantaj</Label>
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <ClassicTabLayout />
   );
 }
 

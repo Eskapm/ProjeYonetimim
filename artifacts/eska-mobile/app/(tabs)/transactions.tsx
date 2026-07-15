@@ -43,7 +43,7 @@ export default function TransactionsScreen() {
 
   const filtered = (data ?? []).filter((t) => {
     const matchesFilter = filter === "all" || t.type === filter;
-    const matchesSearch = t.description
+    const matchesSearch = (t.description ?? "")
       .toLowerCase()
       .includes(search.toLowerCase());
     return matchesFilter && matchesSearch;
