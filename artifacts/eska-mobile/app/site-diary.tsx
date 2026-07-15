@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,6 +26,8 @@ export default function SiteDiaryScreen() {
   const colors = useColors();
   const qc = useQueryClient();
   const { activeProjectId } = useProjectContext();
+  const { projectId: urlProjectId, openForm: urlOpenForm } = useLocalSearchParams<{ projectId?: string; openForm?: string }>();
+  const initDone = useRef(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<SiteDiaryEntry | null>(null);
   const [form, setForm] = useState<Partial<SiteDiaryEntry>>(EMPTY);
@@ -72,6 +75,16 @@ export default function SiteDiaryScreen() {
     if (editing) updateMutation.mutate({ id: String(editing.id), body });
     else createMutation.mutate(body);
   };
+
+  useEffect(() => {
+    if (urlOpenForm === "1" && !initDone.current) {
+      initDone.current = true;
+      const pid = urlProjectId || activeProjectId || undefined;
+      setEditing(null);
+      setForm({ ...EMPTY, projectId: pid });
+      setShowForm(true);
+    }
+  }, [urlOpenForm]);
 
   if (isLoading) return <LoadingScreen />;
 

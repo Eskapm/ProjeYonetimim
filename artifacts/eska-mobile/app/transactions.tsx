@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useEffect, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -90,12 +91,15 @@ export default function TransactionsScreen() {
   const colors = useColors();
   const qc = useQueryClient();
   const { activeProjectId, setActiveProjectId, projects: ctxProjects } = useProjectContext();
+  const { projectId: urlProjectId, openForm: urlOpenForm } = useLocalSearchParams<{ projectId?: string; openForm?: string }>();
   const [filter, setFilter] = useState<"Tümü" | "Gelir" | "Gider">("Tümü");
-  const [projectFilter, setProjectFilter] = useState<string>(activeProjectId ?? "");
+  const [projectFilter, setProjectFilter] = useState<string>(urlProjectId ?? activeProjectId ?? "");
+  const initDone = useRef(false);
 
   useEffect(() => {
-    setProjectFilter(activeProjectId ?? "");
-  }, [activeProjectId]);
+    if (!urlProjectId) setProjectFilter(activeProjectId ?? "");
+  }, [activeProjectId, urlProjectId]);
+
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [form, setForm] = useState<Partial<Transaction>>(EMPTY);
@@ -194,6 +198,18 @@ export default function TransactionsScreen() {
     if (editing) { updateMutation.mutate({ id: String(editing.id), body }); }
     else { createMutation.mutate(body); }
   };
+
+  // Auto-open create form when navigated from project detail with openForm=1
+  useEffect(() => {
+    if (urlOpenForm === "1" && !initDone.current) {
+      initDone.current = true;
+      const pid = urlProjectId || activeProjectId || undefined;
+      setEditing(null);
+      setForm({ ...EMPTY, projectId: pid });
+      setShowForm(true);
+      if (urlProjectId) setProjectFilter(urlProjectId);
+    }
+  }, [urlOpenForm]);
 
   if (isLoading) return <LoadingScreen />;
 

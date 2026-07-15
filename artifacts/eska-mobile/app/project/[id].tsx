@@ -1,29 +1,52 @@
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { BudgetItem, Project, SiteDiaryEntry, Task, TimesheetEntry, Transaction } from "@/lib/types";
 
 type DetailTab = "Özet" | "Bütçe" | "Görevler" | "İşlemler" | "Şantiye";
 
-const STATUS_COLOR: Record<string, string> = { "Planlama": "#6b7a8d", "Devam Ediyor": "#0d6dc5", "Tamamlandı": "#059669", "Askıda": "#dc2626" };
+const STATUS_COLOR: Record<string, string> = {
+  "Planlama": "#6b7a8d",
+  "Devam Ediyor": "#0d6dc5",
+  "Tamamlandı": "#059669",
+  "Askıda": "#dc2626",
+};
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+}
+
+interface QuickAction {
+  icon: string;
+  label: string;
+  route: string;
+  color: string;
 }
 
 export default function ProjectDetailScreen() {
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const navigation = useNavigation();
-  const [tab, setTab] = useState<DetailTab>("Özet");
+  const { setActiveProjectId } = useProjectContext();
+  const [tab, setTab] = React.useState<DetailTab>("Özet");
+  const didSetActive = useRef(false);
+
+  // Set this project as active when entering detail
+  useEffect(() => {
+    if (id && !didSetActive.current) {
+      didSetActive.current = true;
+      setActiveProjectId(id);
+    }
+  }, [id]);
 
   const { data: project, isLoading } = useQuery({
     queryKey: ["project", id],
@@ -35,22 +58,22 @@ export default function ProjectDetailScreen() {
     enabled: !!id,
   });
   const { data: transactions } = useQuery({
-    queryKey: ["transactions", id],
+    queryKey: ["transactions"],
     queryFn: () => api.get<Transaction[]>("/transactions"),
     enabled: !!id,
   });
   const { data: tasks } = useQuery({
-    queryKey: ["tasks", id],
+    queryKey: ["tasks"],
     queryFn: () => api.get<Task[]>("/tasks"),
     enabled: !!id,
   });
   const { data: diary } = useQuery({
-    queryKey: ["site-diary", id],
+    queryKey: ["site-diary"],
     queryFn: () => api.get<SiteDiaryEntry[]>("/site-diary"),
     enabled: !!id,
   });
   const { data: timesheets } = useQuery({
-    queryKey: ["timesheets", id],
+    queryKey: ["timesheets"],
     queryFn: () => api.get<TimesheetEntry[]>("/timesheets"),
     enabled: !!id,
   });
@@ -76,6 +99,17 @@ export default function ProjectDetailScreen() {
   const statusColor = STATUS_COLOR[project.status] ?? colors.primary;
 
   const TABS: DetailTab[] = ["Özet", "Bütçe", "Görevler", "İşlemler", "Şantiye"];
+
+  const quickActions: QuickAction[] = [
+    { icon: "repeat", label: "İşlem Ekle", route: `/transactions?projectId=${id}&openForm=1`, color: colors.primary },
+    { icon: "file", label: "Sözleşme Ekle", route: `/contracts?projectId=${id}&openForm=1`, color: "#0891b2" },
+    { icon: "bar-chart-2", label: "Bütçe Ekle", route: `/budget?projectId=${id}&openForm=1`, color: "#d4820a" },
+    { icon: "trending-up", label: "Hakediş Ekle", route: `/hakedis?projectId=${id}&openForm=1`, color: "#dc2626" },
+    { icon: "calendar", label: "Ödeme Planı", route: `/payment-plans?projectId=${id}&openForm=1`, color: "#059669" },
+    { icon: "book-open", label: "Şantiye Kaydı", route: `/site-diary?projectId=${id}&openForm=1`, color: "#7c3aed" },
+    { icon: "clock", label: "Puantaj Ekle", route: `/timesheet?projectId=${id}&openForm=1`, color: "#c2410c" },
+    { icon: "file-text", label: "Fatura Ekle", route: `/invoices?projectId=${id}&openForm=1`, color: "#8b5cf6" },
+  ];
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -107,7 +141,11 @@ export default function ProjectDetailScreen() {
       <View style={[styles.tabBar, { borderBottomColor: colors.border, backgroundColor: colors.card }]}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabBarContent}>
           {TABS.map((t) => (
-            <TouchableOpacity key={t} style={[styles.tabBtn, tab === t && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]} onPress={() => setTab(t)}>
+            <TouchableOpacity
+              key={t}
+              style={[styles.tabBtn, tab === t && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+              onPress={() => setTab(t)}
+            >
               <Text style={[styles.tabText, { color: tab === t ? colors.primary : colors.mutedForeground, fontWeight: tab === t ? "600" : "400" }]}>{t}</Text>
             </TouchableOpacity>
           ))}
@@ -137,6 +175,25 @@ export default function ProjectDetailScreen() {
                 <Text style={[styles.kpiLabel, { color: colors.mutedForeground }]}>Mesai</Text>
               </View>
             </View>
+
+            {/* Quick Actions */}
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Hızlı Ekle</Text>
+            <View style={styles.quickGrid}>
+              {quickActions.map((qa) => (
+                <TouchableOpacity
+                  key={qa.label}
+                  style={[styles.quickBtn, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: colors.radius }]}
+                  onPress={() => router.push(qa.route as any)}
+                  activeOpacity={0.75}
+                >
+                  <View style={[styles.quickIcon, { backgroundColor: qa.color + "18" }]}>
+                    <Feather name={qa.icon as any} size={18} color={qa.color} />
+                  </View>
+                  <Text style={[styles.quickLabel, { color: colors.foreground }]} numberOfLines={2}>{qa.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
             <Card>
               <Text style={[styles.cardTitle, { color: colors.foreground }]}>Proje Bilgileri</Text>
               {[
@@ -146,7 +203,7 @@ export default function ProjectDetailScreen() {
                 { label: "Sözleşme Tutarı", value: project.contractAmount ? formatCurrency(parseFloat(project.contractAmount)) : "-" },
                 { label: "Kâr Marjı", value: project.profitMargin ? `%${project.profitMargin}` : "-" },
                 { label: "Toplam Görev", value: String(projectTasks.length) },
-                { label: "Tamamlanan Görev", value: `${completedTasks} / ${projectTasks.length}` },
+                { label: "Tamamlanan", value: `${completedTasks} / ${projectTasks.length}` },
                 { label: "Şantiye Kaydı", value: String(projectDiary.length) },
               ].map(({ label, value }) => (
                 <View key={label} style={[styles.infoRow, { borderBottomColor: colors.border }]}>
@@ -166,12 +223,19 @@ export default function ProjectDetailScreen() {
 
         {tab === "Bütçe" && (
           <>
-            <View style={[styles.totalRow, { backgroundColor: colors.primary + "18", borderRadius: colors.radius, margin: 16 }]}>
+            <View style={[styles.totalRow, { backgroundColor: colors.primary + "18", borderRadius: colors.radius, marginBottom: 12 }]}>
               <Text style={[styles.totalLabel, { color: colors.primary }]}>Toplam Bütçe</Text>
               <Text style={[styles.totalValue, { color: colors.primary }]}>{formatCurrency(totalBudget)}</Text>
             </View>
+            <TouchableOpacity
+              style={[styles.addRowBtn, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "40", borderRadius: colors.radius }]}
+              onPress={() => router.push(`/budget?projectId=${id}&openForm=1` as any)}
+            >
+              <Feather name="plus" size={16} color={colors.primary} />
+              <Text style={[styles.addRowText, { color: colors.primary }]}>Bütçe Kalemi Ekle</Text>
+            </TouchableOpacity>
             {(budgetItems ?? []).length === 0 ? (
-              <EmptyState icon="bar-chart-2" title="Bütçe kalemi yok" subtitle="Bu projeye bütçe kalemi ekleyin." />
+              <EmptyState icon="bar-chart-2" title="Bütçe kalemi yok" subtitle="Yukarıdaki butona basarak ekleyin." />
             ) : (
               (budgetItems ?? []).map((item) => (
                 <Card key={item.id}>
@@ -188,51 +252,87 @@ export default function ProjectDetailScreen() {
         )}
 
         {tab === "Görevler" && (
-          projectTasks.length === 0 ? <EmptyState icon="check-square" title="Görev yok" subtitle="Bu projeye görev ekleyin." /> :
-          projectTasks.map((task) => (
-            <Card key={task.id}>
-              <View style={styles.taskRow}>
-                <Text style={[styles.taskTitle, { color: colors.foreground }]} numberOfLines={2}>{task.title}</Text>
-                <StatusBadge status={task.status} />
-              </View>
-              {task.dueDate && <Text style={[styles.taskDue, { color: colors.mutedForeground }]}>Bitiş: {task.dueDate}</Text>}
-              {task.progress != null && task.progress > 0 && (
-                <View style={styles.progressBar}>
-                  <View style={[styles.progressFill, { width: `${Math.min(task.progress, 100)}%` as any, backgroundColor: colors.primary }]} />
+          projectTasks.length === 0
+            ? <EmptyState icon="check-square" title="Görev yok" subtitle="Bu projeye görev ekleyin." />
+            : projectTasks.map((task) => (
+              <Card key={task.id}>
+                <View style={styles.taskRow}>
+                  <Text style={[styles.taskTitle, { color: colors.foreground }]} numberOfLines={2}>{task.title}</Text>
+                  <StatusBadge status={task.status} />
                 </View>
-              )}
-            </Card>
-          ))
+                {task.dueDate && <Text style={[styles.taskDue, { color: colors.mutedForeground }]}>Bitiş: {task.dueDate}</Text>}
+                {task.progress != null && task.progress > 0 && (
+                  <View style={styles.progressBar}>
+                    <View style={[styles.progressFill, { width: `${Math.min(task.progress, 100)}%` as any, backgroundColor: colors.primary }]} />
+                  </View>
+                )}
+              </Card>
+            ))
         )}
 
         {tab === "İşlemler" && (
-          projectTransactions.length === 0 ? <EmptyState icon="repeat" title="İşlem yok" subtitle="Bu projeye işlem ekleyin." /> :
-          projectTransactions.slice(0, 20).map((tx) => (
-            <Card key={tx.id}>
-              <View style={styles.txRow}>
-                <View style={styles.txInfo}>
-                  <Text style={[styles.txDesc, { color: colors.foreground }]} numberOfLines={1}>{tx.description ?? "(Açıklama yok)"}</Text>
-                  <Text style={[styles.txDate, { color: colors.mutedForeground }]}>{tx.date}</Text>
-                </View>
-                <Text style={[styles.txAmount, { color: tx.type === "Gelir" ? colors.success : colors.destructive }]}>
-                  {tx.type === "Gelir" ? "+" : "-"}{formatCurrency(parseFloat(tx.amount))}
-                </Text>
+          <>
+            <View style={styles.kpiRow}>
+              <View style={[styles.kpi, { backgroundColor: colors.success + "18", borderRadius: colors.radius }]}>
+                <Text style={[styles.kpiValue, { color: colors.success }]}>{formatCurrency(totalIncome)}</Text>
+                <Text style={[styles.kpiLabel, { color: colors.success }]}>Gelir</Text>
               </View>
-            </Card>
-          ))
+              <View style={[styles.kpi, { backgroundColor: colors.destructive + "18", borderRadius: colors.radius }]}>
+                <Text style={[styles.kpiValue, { color: colors.destructive }]}>{formatCurrency(totalExpense)}</Text>
+                <Text style={[styles.kpiLabel, { color: colors.destructive }]}>Gider</Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={[styles.addRowBtn, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "40", borderRadius: colors.radius }]}
+              onPress={() => router.push(`/transactions?projectId=${id}&openForm=1` as any)}
+            >
+              <Feather name="plus" size={16} color={colors.primary} />
+              <Text style={[styles.addRowText, { color: colors.primary }]}>İşlem Ekle</Text>
+            </TouchableOpacity>
+            {projectTransactions.length === 0
+              ? <EmptyState icon="repeat" title="İşlem yok" subtitle="Yukarıdaki butona basarak ekleyin." />
+              : projectTransactions.slice(0, 30).map((tx) => (
+                <Card key={tx.id}>
+                  <View style={styles.txRow}>
+                    <View style={styles.txInfo}>
+                      <Text style={[styles.txDesc, { color: colors.foreground }]} numberOfLines={1}>{tx.description ?? "(Açıklama yok)"}</Text>
+                      <Text style={[styles.txDate, { color: colors.mutedForeground }]}>{tx.date}</Text>
+                    </View>
+                    <Text style={[styles.txAmount, { color: tx.type === "Gelir" ? colors.success : colors.destructive }]}>
+                      {tx.type === "Gelir" ? "+" : "-"}{formatCurrency(parseFloat(tx.amount))}
+                    </Text>
+                  </View>
+                </Card>
+              ))
+            }
+          </>
         )}
 
         {tab === "Şantiye" && (
-          projectDiary.length === 0 ? <EmptyState icon="book-open" title="Şantiye kaydı yok" subtitle="Bu projeye şantiye kaydı ekleyin." /> :
-          projectDiary.slice(0, 20).map((entry) => (
-            <Card key={entry.id}>
-              <Text style={[styles.diaryDate, { color: colors.primary }]}>{entry.date}</Text>
-              {entry.notes && <Text style={[styles.diaryNotes, { color: colors.foreground }]} numberOfLines={3}>{entry.notes}</Text>}
-              {entry.totalWorkers != null && (
-                <View style={styles.diaryMeta}><Feather name="users" size={12} color={colors.mutedForeground} /><Text style={[styles.diaryMetaText, { color: colors.mutedForeground }]}>{entry.totalWorkers} işçi</Text></View>
-              )}
-            </Card>
-          ))
+          <>
+            <TouchableOpacity
+              style={[styles.addRowBtn, { backgroundColor: "#7c3aed12", borderColor: "#7c3aed40", borderRadius: colors.radius }]}
+              onPress={() => router.push(`/site-diary?projectId=${id}&openForm=1` as any)}
+            >
+              <Feather name="plus" size={16} color="#7c3aed" />
+              <Text style={[styles.addRowText, { color: "#7c3aed" }]}>Şantiye Kaydı Ekle</Text>
+            </TouchableOpacity>
+            {projectDiary.length === 0
+              ? <EmptyState icon="book-open" title="Şantiye kaydı yok" subtitle="Yukarıdaki butona basarak ekleyin." />
+              : projectDiary.slice(0, 20).map((entry) => (
+                <Card key={entry.id}>
+                  <Text style={[styles.diaryDate, { color: colors.primary }]}>{entry.date}</Text>
+                  {entry.notes && <Text style={[styles.diaryNotes, { color: colors.foreground }]} numberOfLines={3}>{entry.notes}</Text>}
+                  {entry.totalWorkers != null && (
+                    <View style={styles.diaryMeta}>
+                      <Feather name="users" size={12} color={colors.mutedForeground} />
+                      <Text style={[styles.diaryMetaText, { color: colors.mutedForeground }]}>{entry.totalWorkers} işçi</Text>
+                    </View>
+                  )}
+                </Card>
+              ))
+            }
+          </>
         )}
       </ScrollView>
     </View>
@@ -257,6 +357,13 @@ const styles = StyleSheet.create({
   kpi: { flex: 1, padding: 14 },
   kpiValue: { fontSize: 15, fontWeight: "700" },
   kpiLabel: { fontSize: 11, fontWeight: "500", marginTop: 3 },
+  sectionTitle: { fontSize: 13, fontWeight: "700", marginBottom: 10, marginTop: 4, opacity: 0.6, textTransform: "uppercase", letterSpacing: 0.5 },
+  quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 20 },
+  quickBtn: { width: "22%", alignItems: "center", padding: 12, gap: 8, borderWidth: 1 },
+  quickIcon: { width: 38, height: 38, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  quickLabel: { fontSize: 11, fontWeight: "500", textAlign: "center" },
+  addRowBtn: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderWidth: 1, marginBottom: 12 },
+  addRowText: { fontSize: 14, fontWeight: "600" },
   cardTitle: { fontSize: 15, fontWeight: "700", marginBottom: 12 },
   infoRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 1 },
   infoLabel: { fontSize: 13 },

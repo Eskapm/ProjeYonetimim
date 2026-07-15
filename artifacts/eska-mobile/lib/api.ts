@@ -1,6 +1,14 @@
 import * as SecureStore from "expo-secure-store";
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "";
+// EXPO_PUBLIC_DOMAIN is injected by the workflow as REPLIT_DEV_DOMAIN (the shared proxy host).
+// Using it ensures API requests go to the correct origin so the browser's native cookie jar
+// stores and sends the session cookie (SameSite=None; Secure).
+// Falls back to "" (same-origin) when running locally without the env var.
+const BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL ??
+  (process.env.EXPO_PUBLIC_DOMAIN
+    ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
+    : "");
 const SESSION_KEY = "eska_session_cookie";
 
 let inMemoryCookie: string | null = null;

@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useEffect, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
@@ -45,7 +46,9 @@ export default function BudgetScreen() {
   const colors = useColors();
   const qc = useQueryClient();
   const { activeProjectId, setActiveProjectId } = useProjectContext();
-  const [selectedProject, setSelectedProject] = useState<string>(activeProjectId ?? "");
+  const { projectId: urlProjectId, openForm: urlOpenForm } = useLocalSearchParams<{ projectId?: string; openForm?: string }>();
+  const initDone = useRef(false);
+  const [selectedProject, setSelectedProject] = useState<string>(urlProjectId ?? activeProjectId ?? "");
 
   useEffect(() => {
     setSelectedProject(activeProjectId ?? "");
@@ -92,6 +95,17 @@ export default function BudgetScreen() {
     if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
     else createMutation.mutate(form);
   };
+
+  useEffect(() => {
+    if (urlOpenForm === "1" && !initDone.current) {
+      initDone.current = true;
+      const pid = urlProjectId || selectedProject || undefined;
+      setEditing(null);
+      setForm({ ...EMPTY, projectId: pid });
+      if (pid) setSelectedProject(pid);
+      setShowForm(true);
+    }
+  }, [urlOpenForm]);
 
   const itemTotal = (i: BudgetItem) => parseFloat(i.quantity ?? "0") * parseFloat(i.unitPrice ?? "0");
   const totalBudget = (data ?? []).reduce((s, i) => s + itemTotal(i), 0);

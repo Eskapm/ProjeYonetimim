@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,6 +26,8 @@ export default function HakedisScreen() {
   const colors = useColors();
   const qc = useQueryClient();
   const { activeProjectId } = useProjectContext();
+  const { projectId: urlProjectId, openForm: urlOpenForm } = useLocalSearchParams<{ projectId?: string; openForm?: string }>();
+  const initDone = useRef(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ProgressPayment | null>(null);
   const [form, setForm] = useState<Partial<ProgressPayment>>(EMPTY);
@@ -81,6 +84,16 @@ export default function HakedisScreen() {
     if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
     else createMutation.mutate(form);
   };
+
+  useEffect(() => {
+    if (urlOpenForm === "1" && !initDone.current) {
+      initDone.current = true;
+      const pid = urlProjectId || activeProjectId || undefined;
+      setEditing(null);
+      setForm({ ...EMPTY, projectId: pid });
+      setShowForm(true);
+    }
+  }, [urlOpenForm]);
 
   const totalAmount = (data ?? []).reduce((s, p) => s + parseFloat(p.amount ?? "0"), 0);
   const totalReceived = (data ?? []).reduce((s, p) => s + parseFloat(p.receivedAmount ?? "0"), 0);
