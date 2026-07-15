@@ -20,15 +20,23 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
-import { Transaction } from "@/lib/types";
+import { Customer, ProgressPayment, Subcontractor, Transaction } from "@/lib/types";
 
 const EMPTY: Partial<Transaction> = {
   type: "Gider",
   amount: "",
   description: "",
   date: new Date().toISOString().split("T")[0],
-  kind: "",
   paymentMethod: "Nakit",
+  isGrubu: "",
+  rayicGrubu: "",
+  expenseKind: "",
+  incomeKind: "",
+  invoiceNumber: "",
+  receiptNumber: "",
+  checkDueDate: "",
+  subcontractorId: "",
+  linkedProgressPaymentId: "",
 };
 
 const TYPE_OPTIONS = [
@@ -41,6 +49,37 @@ const METHOD_OPTIONS = [
   { label: "Çek", value: "Çek" },
   { label: "Kredi Kartı", value: "Kredi Kartı" },
 ];
+const IS_GRUBU_OPTIONS = [
+  "Kaba İmalat",
+  "İnce İmalat",
+  "Mekanik Tesisat",
+  "Elektrik Tesisat",
+  "Çevre Düzenlemesi ve Altyapı",
+  "Genel Giderler ve Endirekt Giderler",
+].map((v) => ({ label: v, value: v }));
+const RAYIC_GRUBU_OPTIONS = [
+  "Malzeme",
+  "İşçilik",
+  "Makine Ekipman",
+  "Paket",
+  "Genel Giderler ve Endirekt Giderler",
+].map((v) => ({ label: v, value: v }));
+const INCOME_KIND_OPTIONS = [
+  "Avans Ödemesi",
+  "Hakediş Ödemesi",
+  "Teminat İadesi",
+  "Fiyat Farkı",
+].map((v) => ({ label: v, value: v }));
+const EXPENSE_KIND_OPTIONS = [
+  "Malzeme Alımı",
+  "İşçilik Ödemesi",
+  "Taşeron Ödemesi",
+  "Kira Gideri",
+  "Yakıt Gideri",
+  "Vergi/Harç",
+  "Sigorta",
+  "Diğer Giderler",
+].map((v) => ({ label: v, value: v }));
 const FILTER_OPTIONS = ["Tümü", "Gelir", "Gider"] as const;
 
 function formatCurrency(amount: number) {
@@ -64,6 +103,18 @@ export default function TransactionsScreen() {
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["transactions"],
     queryFn: () => api.get<Transaction[]>("/transactions"),
+  });
+  const { data: customers } = useQuery({
+    queryKey: ["customers"],
+    queryFn: () => api.get<Customer[]>("/customers"),
+  });
+  const { data: subcontractors } = useQuery({
+    queryKey: ["subcontractors"],
+    queryFn: () => api.get<Subcontractor[]>("/subcontractors"),
+  });
+  const { data: progressPayments } = useQuery({
+    queryKey: ["progress-payments"],
+    queryFn: () => api.get<ProgressPayment[]>("/progress-payments"),
   });
   const projectFilterOptions = [
     { label: "Tüm Projeler", value: "" },
@@ -106,9 +157,42 @@ export default function TransactionsScreen() {
     ]);
   };
   const handleSave = () => {
+    if (!form.projectId) { Alert.alert("Hata", "Proje seçimi gereklidir."); return; }
     if (!form.amount || !form.date) { Alert.alert("Hata", "Tutar ve tarih gereklidir."); return; }
-    if (editing) { updateMutation.mutate({ id: String(editing.id), body: form }); }
-    else { createMutation.mutate(form); }
+    if (form.type === "Gider" && (!form.isGrubu || !form.rayicGrubu)) {
+      Alert.alert("Hata", "Gider için İş Grubu ve Rayiç Grubu seçilmelidir."); return;
+    }
+    if (form.type === "Gelir" && !form.incomeKind) {
+      Alert.alert("Hata", "Gelir türü seçilmelidir."); return;
+    }
+    const body: Partial<Transaction> = {
+      ...form,
+      description: form.description || undefined,
+      invoiceNumber: form.invoiceNumber || undefined,
+      receiptNumber: form.receiptNumber || undefined,
+      paymentMethod: form.paymentMethod || undefined,
+      checkDueDate: form.paymentMethod === "Çek" ? form.checkDueDate || undefined : undefined,
+      // Tür bazlı alanları temizle
+      ...(form.type === "Gelir"
+        ? {
+            isGrubu: undefined,
+            rayicGrubu: undefined,
+            expenseKind: undefined,
+            subcontractorId: undefined,
+            incomeKind: form.incomeKind || undefined,
+            linkedProgressPaymentId:
+              form.incomeKind === "Hakediş Ödemesi" ? form.linkedProgressPaymentId || undefined : undefined,
+          }
+        : {
+            incomeKind: undefined,
+            linkedProgressPaymentId: undefined,
+            customerId: undefined,
+            expenseKind: form.expenseKind || undefined,
+            subcontractorId: form.subcontractorId || undefined,
+          }),
+    };
+    if (editing) { updateMutation.mutate({ id: String(editing.id), body }); }
+    else { createMutation.mutate(body); }
   };
 
   if (isLoading) return <LoadingScreen />;
@@ -182,7 +266,7 @@ export default function TransactionsScreen() {
                 </View>
               </View>
               {item.paymentMethod && (
-                <Text style={[styles.payMethod, { color: colors.mutedForeground }]}>{item.paymentMethod}{item.kind ? ` · ${item.kind}` : ""}</Text>
+                <Text style={[styles.payMethod, { color: colors.mutedForeground }]}>{item.paymentMethod}{(item.type === "Gelir" ? item.incomeKind : item.expenseKind) ? ` · ${item.type === "Gelir" ? item.incomeKind : item.expenseKind}` : ""}</Text>
               )}
             </TouchableOpacity>
           </Card>
@@ -202,12 +286,85 @@ export default function TransactionsScreen() {
         onSave={handleSave}
         saving={createMutation.isPending || updateMutation.isPending}
       >
-        <FieldSelect label="Tür" value={form.type ?? "Gider"} options={TYPE_OPTIONS} onSelect={(v) => setForm({ ...form, type: v as any })} required />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={formProjectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} required />
+        <FieldSelect label="İşlem Türü" value={form.type ?? "Gider"} options={TYPE_OPTIONS} onSelect={(v) => setForm({ ...form, type: v as any })} required />
         <FieldInput label="Tutar (₺)" value={form.amount ?? ""} onChangeText={(v) => setForm({ ...form, amount: v })} keyboardType="decimal-pad" placeholder="0.00" required />
         <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
+
+        {/* Gelir alanları */}
+        {form.type === "Gelir" && (
+          <>
+            <FieldSelect label="Gelir Türü" value={form.incomeKind ?? ""} options={INCOME_KIND_OPTIONS} onSelect={(v) => setForm({ ...form, incomeKind: v })} required />
+            <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? ""} options={METHOD_OPTIONS} onSelect={(v) => setForm({ ...form, paymentMethod: v })} />
+            {form.paymentMethod === "Çek" && (
+              <FieldInput label="Çek Vade Tarihi" value={form.checkDueDate ?? ""} onChangeText={(v) => setForm({ ...form, checkDueDate: v })} placeholder="YYYY-MM-DD" />
+            )}
+            {form.incomeKind === "Hakediş Ödemesi" && (
+              <FieldSelect
+                label="Bağlı Hakediş"
+                value={form.linkedProgressPaymentId ? String(form.linkedProgressPaymentId) : ""}
+                options={[
+                  { label: "Belirtilmedi", value: "" },
+                  ...(progressPayments ?? [])
+                    .filter((pp) => String(pp.projectId) === String(form.projectId))
+                    .map((pp) => ({ label: `Hakediş #${pp.paymentNumber ?? ""} - ${Number(pp.amount).toLocaleString("tr-TR")} ₺`, value: String(pp.id) })),
+                ]}
+                onSelect={(v) => setForm({ ...form, linkedProgressPaymentId: v || undefined })}
+              />
+            )}
+            <FieldSelect
+              label="Müşteri"
+              value={form.customerId ? String(form.customerId) : ""}
+              options={[
+                { label: "Belirtilmedi", value: "" },
+                ...(customers ?? []).map((c) => ({
+                  label: c.companyName ? (c.name ? `${c.companyName} (${c.name})` : c.companyName) : (c.name ?? ""),
+                  value: String(c.id),
+                })),
+              ]}
+              onSelect={(v) => setForm({ ...form, customerId: v || undefined })}
+            />
+            {(() => {
+              if (form.customerId) return null;
+              const selectedProject = (ctxProjects ?? []).find((p) => String(p.id) === String(form.projectId));
+              const projectCustomer = selectedProject?.customerId
+                ? (customers ?? []).find((c) => String(c.id) === String(selectedProject.customerId))
+                : null;
+              return projectCustomer ? (
+                <Text style={[styles.customerNote, { color: colors.mutedForeground }]}>
+                  Proje müşterisi: {projectCustomer.companyName ? (projectCustomer.name ? `${projectCustomer.companyName} (${projectCustomer.name})` : projectCustomer.companyName) : (projectCustomer.name ?? "")}
+                </Text>
+              ) : null;
+            })()}
+            <FieldInput label="Makbuz/Dekont No" value={form.receiptNumber ?? ""} onChangeText={(v) => setForm({ ...form, receiptNumber: v })} placeholder="Örn: MK-2024-001" />
+          </>
+        )}
+
+        {/* Gider alanları */}
+        {form.type === "Gider" && (
+          <>
+            <FieldSelect label="İş Grubu" value={form.isGrubu ?? ""} options={IS_GRUBU_OPTIONS} onSelect={(v) => setForm({ ...form, isGrubu: v })} required />
+            <FieldSelect label="Rayiç Grubu" value={form.rayicGrubu ?? ""} options={RAYIC_GRUBU_OPTIONS} onSelect={(v) => setForm({ ...form, rayicGrubu: v })} required />
+            <FieldSelect label="Gider Türü" value={form.expenseKind ?? ""} options={EXPENSE_KIND_OPTIONS} onSelect={(v) => setForm({ ...form, expenseKind: v })} />
+            <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? ""} options={METHOD_OPTIONS} onSelect={(v) => setForm({ ...form, paymentMethod: v })} />
+            {form.paymentMethod === "Çek" && (
+              <FieldInput label="Çek Vade Tarihi" value={form.checkDueDate ?? ""} onChangeText={(v) => setForm({ ...form, checkDueDate: v })} placeholder="YYYY-MM-DD" />
+            )}
+            <FieldSelect
+              label="Taşeron/Tedarikçi"
+              value={form.subcontractorId ? String(form.subcontractorId) : ""}
+              options={[
+                { label: "Belirtilmedi", value: "" },
+                ...(subcontractors ?? []).map((s) => ({ label: `${s.name}${s.type ? ` (${s.type})` : ""}`, value: String(s.id) })),
+              ]}
+              onSelect={(v) => setForm({ ...form, subcontractorId: v || undefined })}
+            />
+            <FieldInput label="Makbuz/Dekont No" value={form.receiptNumber ?? ""} onChangeText={(v) => setForm({ ...form, receiptNumber: v })} placeholder="Örn: MK-2024-001" />
+          </>
+        )}
+
+        <FieldInput label="Fatura Numarası" value={form.invoiceNumber ?? ""} onChangeText={(v) => setForm({ ...form, invoiceNumber: v })} placeholder="Örn: FA-2024-001" />
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} placeholder="İşlem açıklaması" multiline />
-        <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? "Nakit"} options={METHOD_OPTIONS} onSelect={(v) => setForm({ ...form, paymentMethod: v })} />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={formProjectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
       </FormSheet>
     </View>
   );
@@ -235,5 +392,6 @@ const styles = StyleSheet.create({
   right: { alignItems: "flex-end", gap: 6 },
   amount: { fontSize: 14, fontWeight: "700" },
   payMethod: { fontSize: 11, marginTop: 6 },
+  customerNote: { fontSize: 13, paddingVertical: 4 },
   fab: { position: "absolute", right: 20, bottom: 32, width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8, elevation: 6 },
 });

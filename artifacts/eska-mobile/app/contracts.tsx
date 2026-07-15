@@ -12,10 +12,11 @@ import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Contract, Customer, Project, Subcontractor } from "@/lib/types";
 
-const EMPTY: Partial<Contract> = { title: "", type: "Birim Fiyatlı", partyType: "Müşteri", status: "Aktif", totalAmount: "", signDate: new Date().toISOString().split("T")[0] };
-const TYPE_OPTS = [{ label: "Birim Fiyatlı", value: "Birim Fiyatlı" }, { label: "Anahtar Teslim", value: "Anahtar Teslim" }, { label: "Maliyet + Kar", value: "Maliyet + Kar" }];
+const EMPTY: Partial<Contract> = { title: "", contractType: "Anahtar Teslim", partyType: "Müşteri", status: "Taslak", totalAmount: "", signDate: new Date().toISOString().split("T")[0] };
+const TYPE_OPTS = [{ label: "Anahtar Teslim", value: "Anahtar Teslim" }, { label: "Maliyet + Kar", value: "Maliyet + Kar" }, { label: "Birim Fiyatlı", value: "Birim Fiyatlı" }];
 const PARTY_OPTS = [{ label: "Müşteri", value: "Müşteri" }, { label: "Taşeron/Tedarikçi", value: "Taşeron/Tedarikçi" }];
 const STATUS_OPTS = [{ label: "Taslak", value: "Taslak" }, { label: "Aktif", value: "Aktif" }, { label: "Tamamlandı", value: "Tamamlandı" }, { label: "İptal", value: "İptal" }];
+const PAYMENT_METHOD_OPTS = [{ label: "Seçin", value: "" }, { label: "Nakit", value: "Nakit" }, { label: "Havale/EFT", value: "Havale/EFT" }, { label: "Çek", value: "Çek" }, { label: "Kredi Kartı", value: "Kredi Kartı" }];
 const STATUS_COLOR: Record<string, string> = { "Taslak": "#6b7a8d", "Aktif": "#059669", "Tamamlandı": "#0891b2", "İptal": "#dc2626" };
 
 function formatCurrency(amount: number) {
@@ -63,6 +64,8 @@ export default function ContractsScreen() {
   };
   const handleSave = () => {
     if (!form.title) { Alert.alert("Hata", "Sözleşme başlığı gereklidir."); return; }
+    if (!form.projectId) { Alert.alert("Hata", "Proje seçimi gereklidir."); return; }
+    if (!form.totalAmount) { Alert.alert("Hata", "Toplam tutar gereklidir."); return; }
     if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
     else createMutation.mutate(form);
   };
@@ -99,7 +102,7 @@ export default function ContractsScreen() {
               </View>
               <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={2}>{item.title}</Text>
               <View style={styles.meta}>
-                <View style={styles.metaItem}><Feather name="tag" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.type}</Text></View>
+                <View style={styles.metaItem}><Feather name="tag" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.contractType}</Text></View>
                 <View style={styles.metaItem}><Feather name="users" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.partyType}</Text></View>
                 {item.signDate && <View style={styles.metaItem}><Feather name="calendar" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.signDate}</Text></View>}
               </View>
@@ -119,18 +122,28 @@ export default function ContractsScreen() {
       <FormSheet visible={showForm} title={editing ? "Sözleşmeyi Düzenle" : "Yeni Sözleşme"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
         <FieldInput label="Başlık" value={form.title ?? ""} onChangeText={(v) => setForm({ ...form, title: v })} placeholder="Sözleşme başlığı" required />
         <FieldInput label="Sözleşme No" value={form.contractNumber ?? ""} onChangeText={(v) => setForm({ ...form, contractNumber: v })} placeholder="SZL-001" />
-        <FieldSelect label="Tür" value={form.type ?? "Birim Fiyatlı"} options={TYPE_OPTS} onSelect={(v) => setForm({ ...form, type: v })} />
-        <FieldSelect label="Taraf" value={form.partyType ?? "Müşteri"} options={PARTY_OPTS} onSelect={(v) => setForm({ ...form, partyType: v })} />
-        <FieldSelect label="Durum" value={form.status ?? "Aktif"} options={STATUS_OPTS} onSelect={(v) => setForm({ ...form, status: v })} />
+        <FieldSelect label="Tür" value={form.contractType ?? "Anahtar Teslim"} options={TYPE_OPTS} onSelect={(v) => setForm({ ...form, contractType: v })} />
+        <FieldSelect label="Taraf" value={form.partyType ?? "Müşteri"} options={PARTY_OPTS} onSelect={(v) => setForm({ ...form, partyType: v, relatedPartyId: undefined })} />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
+        {form.partyType === "Taşeron/Tedarikçi" ? (
+          <FieldSelect label="Taşeron/Tedarikçi" value={form.relatedPartyId ? String(form.relatedPartyId) : ""} options={subOptions} onSelect={(v) => setForm({ ...form, relatedPartyId: v || undefined })} />
+        ) : (
+          <FieldSelect label="Müşteri" value={form.relatedPartyId ? String(form.relatedPartyId) : ""} options={customerOptions} onSelect={(v) => setForm({ ...form, relatedPartyId: v || undefined })} />
+        )}
+        <FieldSelect label="Durum" value={form.status ?? "Taslak"} options={STATUS_OPTS} onSelect={(v) => setForm({ ...form, status: v })} />
         <FieldInput label="Toplam Tutar (₺)" value={form.totalAmount ?? ""} onChangeText={(v) => setForm({ ...form, totalAmount: v })} keyboardType="decimal-pad" placeholder="0.00" />
         <FieldInput label="İmza Tarihi" value={form.signDate ?? ""} onChangeText={(v) => setForm({ ...form, signDate: v })} placeholder="YYYY-MM-DD" />
         <FieldInput label="Başlangıç Tarihi" value={form.startDate ?? ""} onChangeText={(v) => setForm({ ...form, startDate: v })} placeholder="YYYY-MM-DD" />
         <FieldInput label="Bitiş Tarihi" value={form.endDate ?? ""} onChangeText={(v) => setForm({ ...form, endDate: v })} placeholder="YYYY-MM-DD" />
-        <FieldInput label="Avans Oranı (%)" value={form.advanceRate ?? ""} onChangeText={(v) => setForm({ ...form, advanceRate: v })} keyboardType="decimal-pad" placeholder="0" />
+        {form.contractType === "Maliyet + Kar" && (
+          <FieldInput label="Kar Oranı (%)" value={form.profitMargin ?? ""} onChangeText={(v) => setForm({ ...form, profitMargin: v })} keyboardType="decimal-pad" placeholder="0" />
+        )}
+        <FieldInput label="Avans Oranı (%)" value={form.advancePaymentRate ?? ""} onChangeText={(v) => setForm({ ...form, advancePaymentRate: v })} keyboardType="decimal-pad" placeholder="0" />
+        <FieldInput label="Avans Kesinti Oranı (%)" value={form.advanceDeductionRate ?? ""} onChangeText={(v) => setForm({ ...form, advanceDeductionRate: v })} keyboardType="decimal-pad" placeholder="0" />
         <FieldInput label="Teminat Oranı (%)" value={form.retentionRate ?? ""} onChangeText={(v) => setForm({ ...form, retentionRate: v })} keyboardType="decimal-pad" placeholder="0" />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
-        <FieldSelect label="Müşteri" value={form.customerId ? String(form.customerId) : ""} options={customerOptions} onSelect={(v) => setForm({ ...form, customerId: v || undefined })} />
-        <FieldSelect label="Taşeron" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subOptions} onSelect={(v) => setForm({ ...form, subcontractorId: v || undefined })} />
+        <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? ""} options={PAYMENT_METHOD_OPTS} onSelect={(v) => setForm({ ...form, paymentMethod: v || undefined })} />
+        <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Sözleşme açıklaması..." />
+        <FieldInput label="Sözleşme Maddeleri" value={form.terms ?? ""} onChangeText={(v) => setForm({ ...form, terms: v })} multiline placeholder="Sözleşme maddeleri..." />
         <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setForm({ ...form, notes: v })} multiline placeholder="Sözleşme notları..." />
       </FormSheet>
     </View>

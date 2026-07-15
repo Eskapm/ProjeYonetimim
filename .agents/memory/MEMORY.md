@@ -1,0 +1,1 @@
+- [Mobile-web field parity](mobile-web-parity.md) — mobile form fields must match DB insert schema names exactly; validate notNull fields client-side.

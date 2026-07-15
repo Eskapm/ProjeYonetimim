@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useState } from "react";
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
+import { ContactsEditor } from "@/components/ContactsEditor";
 import { EmptyState } from "@/components/EmptyState";
 import { FieldInput, FieldSelect } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
@@ -11,7 +12,7 @@ import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Subcontractor } from "@/lib/types";
 
-const EMPTY: Partial<Subcontractor> = { name: "", specialty: "", type: "Taşeron", contactPerson: "", phone: "", email: "", address: "" };
+const EMPTY: Partial<Subcontractor> = { name: "", specialty: "", type: "Taşeron", contactPerson: "", phone: "", email: "", address: "", contacts: [] };
 const TYPE_OPTS = [{ label: "Taşeron", value: "Taşeron" }, { label: "Tedarikçi", value: "Tedarikçi" }];
 
 export default function SubcontractorsScreen() {
@@ -115,13 +116,14 @@ export default function SubcontractorsScreen() {
         <Feather name="plus" size={26} color="#fff" />
       </TouchableOpacity>
       <FormSheet visible={showForm} title={editing ? "Taşeronu Düzenle" : "Yeni Taşeron"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
-        <FieldInput label="Ad" value={form.name ?? ""} onChangeText={(v) => setForm({ ...form, name: v })} placeholder="Taşeron / şirket adı" required />
+        <FieldInput label="Firma Adı" value={form.name ?? ""} onChangeText={(v) => setForm({ ...form, name: v })} placeholder="Taşeron / şirket adı" required />
         <FieldSelect label="Tür" value={form.type ?? "Taşeron"} options={TYPE_OPTS} onSelect={(v) => setForm({ ...form, type: v })} />
-        <FieldInput label="Uzmanlık" value={form.specialty ?? ""} onChangeText={(v) => setForm({ ...form, specialty: v })} placeholder="İnşaat, Elektrik, Mekanik..." />
+        <FieldInput label="Uzmanlık Alanı" value={form.specialty ?? ""} onChangeText={(v) => setForm({ ...form, specialty: v })} placeholder="İnşaat, Elektrik, Mekanik..." />
         <FieldInput label="İletişim Kişisi" value={form.contactPerson ?? ""} onChangeText={(v) => setForm({ ...form, contactPerson: v })} placeholder="Yetkili adı" />
-        <FieldInput label="Telefon" value={form.phone ?? ""} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" placeholder="+90 5xx xxx xx xx" />
-        <FieldInput label="E-posta" value={form.email ?? ""} onChangeText={(v) => setForm({ ...form, email: v })} keyboardType="email-address" placeholder="ornek@email.com" />
+        <FieldInput label="Firma Telefonu" value={form.phone ?? ""} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" placeholder="+90 5xx xxx xx xx" />
+        <FieldInput label="Firma E-posta" value={form.email ?? ""} onChangeText={(v) => setForm({ ...form, email: v })} keyboardType="email-address" placeholder="ornek@email.com" />
         <FieldInput label="Adres" value={form.address ?? ""} onChangeText={(v) => setForm({ ...form, address: v })} multiline placeholder="Adres..." />
+        <ContactsEditor contacts={form.contacts ?? []} onChange={(contacts) => setForm({ ...form, contacts })} />
       </FormSheet>
     </View>
   );

@@ -71,7 +71,7 @@ export default function ProjectDetailScreen() {
   const totalIncome = projectTransactions.filter((t) => t.type === "Gelir").reduce((s, t) => s + parseFloat(t.amount ?? "0"), 0);
   const totalExpense = projectTransactions.filter((t) => t.type === "Gider").reduce((s, t) => s + parseFloat(t.amount ?? "0"), 0);
   const totalBudget = (budgetItems ?? []).reduce((s, i) => s + parseFloat(i.totalCost ?? "0"), 0);
-  const totalHours = projectTimesheets.reduce((s, t) => s + parseFloat(t.hoursWorked ?? "0"), 0);
+  const totalHours = projectTimesheets.reduce((s, t) => s + parseFloat(t.hours ?? "0"), 0);
   const completedTasks = projectTasks.filter((t) => t.status === "Tamamlandı").length;
   const statusColor = STATUS_COLOR[project.status] ?? colors.primary;
 
@@ -228,8 +228,8 @@ export default function ProjectDetailScreen() {
             <Card key={entry.id}>
               <Text style={[styles.diaryDate, { color: colors.primary }]}>{entry.date}</Text>
               {entry.notes && <Text style={[styles.diaryNotes, { color: colors.foreground }]} numberOfLines={3}>{entry.notes}</Text>}
-              {entry.workerCount != null && (
-                <View style={styles.diaryMeta}><Feather name="users" size={12} color={colors.mutedForeground} /><Text style={[styles.diaryMetaText, { color: colors.mutedForeground }]}>{entry.workerCount} işçi</Text></View>
+              {entry.totalWorkers != null && (
+                <View style={styles.diaryMeta}><Feather name="users" size={12} color={colors.mutedForeground} /><Text style={[styles.diaryMetaText, { color: colors.mutedForeground }]}>{entry.totalWorkers} işçi</Text></View>
               )}
             </Card>
           ))

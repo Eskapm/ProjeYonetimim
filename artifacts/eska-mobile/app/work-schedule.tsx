@@ -136,6 +136,7 @@ export default function WorkScheduleScreen() {
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Açıklama..." />
         <FieldSelect label="Durum" value={form.status ?? "Beklemede"} options={STATUS_OPTS} onSelect={(v) => setForm({ ...form, status: v as any })} />
         <FieldSelect label="Öncelik" value={form.priority ?? "Orta"} options={PRIORITY_OPTS} onSelect={(v) => setForm({ ...form, priority: v as any })} />
+        <FieldInput label="Sorumlu Kişi" value={form.assignedTo ?? ""} onChangeText={(v) => setForm({ ...form, assignedTo: v })} placeholder="Ad Soyad" />
         <FieldInput label="Başlangıç Tarihi" value={form.startDate ?? ""} onChangeText={(v) => setForm({ ...form, startDate: v })} placeholder="YYYY-MM-DD" />
         <FieldInput label="Bitiş Tarihi" value={form.dueDate ?? ""} onChangeText={(v) => setForm({ ...form, dueDate: v })} placeholder="YYYY-MM-DD" />
         <FieldInput label="İlerleme (%)" value={form.progress != null ? String(form.progress) : ""} onChangeText={(v) => setForm({ ...form, progress: parseInt(v) || 0 })} keyboardType="number-pad" placeholder="0-100" />

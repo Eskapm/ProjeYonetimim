@@ -12,22 +12,24 @@ import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Document, Project } from "@/lib/types";
 
-const EMPTY: Partial<Document> = { name: "", category: "Proje", description: "", fileUrl: "" };
+const EMPTY: Partial<Document> = { name: "", category: "Diğer", description: "", fileUrl: "", fileType: "" };
 const CATEGORY_OPTS = [
-  { label: "Proje", value: "Proje" },
   { label: "Sözleşme", value: "Sözleşme" },
+  { label: "Proje", value: "Proje" },
+  { label: "Hakediş", value: "Hakediş" },
   { label: "Fatura", value: "Fatura" },
+  { label: "Teknik Çizim", value: "Teknik Çizim" },
+  { label: "Fotoğraf", value: "Fotoğraf" },
   { label: "Rapor", value: "Rapor" },
-  { label: "Plan", value: "Plan" },
   { label: "Diğer", value: "Diğer" },
 ];
 const CATEGORY_ICON: Record<string, string> = {
-  "Proje": "briefcase", "Sözleşme": "file-text", "Fatura": "credit-card",
-  "Rapor": "bar-chart-2", "Plan": "map", "Diğer": "file",
+  "Sözleşme": "file-text", "Proje": "briefcase", "Hakediş": "dollar-sign", "Fatura": "credit-card",
+  "Teknik Çizim": "map", "Fotoğraf": "image", "Rapor": "bar-chart-2", "Diğer": "file",
 };
 const CATEGORY_COLOR: Record<string, string> = {
-  "Proje": "#0d6dc5", "Sözleşme": "#0891b2", "Fatura": "#d4820a",
-  "Rapor": "#7c3aed", "Plan": "#059669", "Diğer": "#6b7a8d",
+  "Sözleşme": "#0891b2", "Proje": "#0d6dc5", "Hakediş": "#059669", "Fatura": "#d4820a",
+  "Teknik Çizim": "#7c3aed", "Fotoğraf": "#db2777", "Rapor": "#7c3aed", "Diğer": "#6b7a8d",
 };
 
 export default function DocumentsScreen() {
@@ -69,8 +71,11 @@ export default function DocumentsScreen() {
   };
   const handleSave = () => {
     if (!form.name) { Alert.alert("Hata", "Belge adı gereklidir."); return; }
-    if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
-    else createMutation.mutate(form);
+    if (!form.projectId) { Alert.alert("Hata", "Proje seçilmelidir."); return; }
+    if (!form.fileUrl) { Alert.alert("Hata", "Dosya URL gereklidir."); return; }
+    const body: any = { ...form, fileType: form.fileType || null, description: form.description || null };
+    if (editing) updateMutation.mutate({ id: String(editing.id), body });
+    else createMutation.mutate(body);
   };
 
   if (isLoading) return <LoadingScreen />;
@@ -129,10 +134,11 @@ export default function DocumentsScreen() {
       </TouchableOpacity>
       <FormSheet visible={showForm} title={editing ? "Dokümanı Düzenle" : "Yeni Doküman"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
         <FieldInput label="Belge Adı" value={form.name ?? ""} onChangeText={(v) => setForm({ ...form, name: v })} placeholder="Belge adı" required />
-        <FieldSelect label="Kategori" value={form.category ?? "Proje"} options={CATEGORY_OPTS} onSelect={(v) => setForm({ ...form, category: v })} />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} required />
+        <FieldSelect label="Kategori" value={form.category ?? "Diğer"} options={CATEGORY_OPTS} onSelect={(v) => setForm({ ...form, category: v })} required />
+        <FieldInput label="Dosya URL" value={form.fileUrl ?? ""} onChangeText={(v) => setForm({ ...form, fileUrl: v })} placeholder="https://..." keyboardType="url" required />
+        <FieldInput label="Dosya Türü" value={form.fileType ?? ""} onChangeText={(v) => setForm({ ...form, fileType: v })} placeholder="pdf, jpg, doc..." />
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Belge açıklaması..." />
-        <FieldInput label="Dosya URL" value={form.fileUrl ?? ""} onChangeText={(v) => setForm({ ...form, fileUrl: v })} placeholder="https://..." keyboardType="url" />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
       </FormSheet>
     </View>
   );

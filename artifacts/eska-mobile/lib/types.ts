@@ -75,6 +75,18 @@ export interface Transaction {
   kdvAmount?: string;
   customerId?: string;
   subcontractorId?: string;
+  // Gelir alanları
+  incomeKind?: string;
+  linkedProgressPaymentId?: string | null;
+  // Gider alanları
+  expenseKind?: string;
+  isGrubu?: string | null;
+  rayicGrubu?: string | null;
+  invoiceNumber?: string | null;
+  progressPaymentId?: string | null;
+  // Ortak alanlar
+  checkDueDate?: string | null;
+  receiptNumber?: string | null;
   createdAt: string;
 }
 
@@ -85,8 +97,8 @@ export interface Invoice {
   date: string;
   dueDate?: string;
   subtotal: string;
-  vatRate?: number;
-  vatAmount?: string;
+  taxRate?: number;
+  taxAmount?: string;
   total: string;
   status: "Ödenmedi" | "Kısmi Ödendi" | "Ödendi";
   paidAmount?: string;
@@ -105,10 +117,13 @@ export interface SiteDiaryEntry {
   projectName?: string;
   date: string;
   weather?: string;
-  notes?: string;
   workDone?: string;
+  materialsUsed?: string;
+  totalWorkers?: number;
+  totalHours?: string;
   issues?: string;
-  workerCount?: number;
+  notes?: string;
+  photos?: string[];
   createdAt: string;
 }
 
@@ -116,11 +131,13 @@ export interface TimesheetEntry {
   id: string;
   projectId?: string;
   projectName?: string;
-  workerId?: string;
-  workerName?: string;
+  subcontractorId?: string | null;
+  subcontractorName?: string;
   date: string;
-  hoursWorked: string;
-  description?: string;
+  isGrubu: string;
+  workerCount: number;
+  hours: string;
+  notes?: string;
   createdAt: string;
 }
 
@@ -136,6 +153,7 @@ export interface Task {
   startDate?: string;
   dueDate?: string;
   assignedTo?: string;
+  checklist?: { id: string; text: string; completed: boolean }[];
   createdAt: string;
 }
 
@@ -163,39 +181,50 @@ export interface Contract {
   id: string;
   title: string;
   contractNumber?: string;
-  type?: string;
+  contractType?: string;
   partyType?: string;
+  relatedPartyId?: string;
   totalAmount?: string;
   startDate?: string;
   endDate?: string;
   signDate?: string;
   status?: string;
-  advanceRate?: string;
+  advancePaymentRate?: string;
+  advanceDeductionRate?: string;
   retentionRate?: string;
   profitMargin?: string;
   paymentMethod?: string;
+  description?: string;
+  terms?: string;
   projectId?: string;
   projectName?: string;
-  customerId?: string;
-  subcontractorId?: string;
   notes?: string;
   createdAt: string;
 }
 
 export interface ProgressPayment {
   id: string;
-  paymentNumber?: string;
+  paymentNumber?: number;
   date: string;
-  amount: string;
-  receivedAmount?: string;
-  status?: string;
   description?: string;
-  direction?: string;
-  projectId?: string;
-  projectName?: string;
+  paymentDirection?: string;
   contractId?: string;
+  contractType?: string;
   customerId?: string;
   subcontractorId?: string;
+  workCompleted?: string;
+  amount: string;
+  contractorFeeRate?: string;
+  grossAmount?: string;
+  advanceDeductionRate?: string;
+  advanceDeduction?: string;
+  netPayment?: string;
+  receivedAmount?: string;
+  status?: string;
+  dueDate?: string;
+  notes?: string;
+  projectId?: string;
+  projectName?: string;
   createdAt: string;
 }
 
@@ -208,6 +237,7 @@ export interface PaymentPlan {
   actualAmount?: string;
   actualDate?: string;
   status?: string;
+  description?: string;
   projectId?: string;
   projectName?: string;
   contractId?: string;
@@ -230,11 +260,16 @@ export interface Document {
 
 export interface OrganizationMember {
   id: string;
+  organizationId: string;
   userId: string;
-  username: string;
-  email?: string;
   role: string;
-  joinedAt: string;
+  joinedAt?: string;
+  user?: {
+    id: string;
+    username: string;
+    fullName?: string | null;
+    email?: string | null;
+  } | null;
 }
 
 export interface Organization {
@@ -242,4 +277,80 @@ export interface Organization {
   name: string;
   plan?: string;
   ownerId: string;
+}
+
+export interface OrganizationContext {
+  organization: Organization;
+  membership: OrganizationMember;
+}
+
+export interface Invitation {
+  id: string;
+  organizationId: string;
+  email: string;
+  role: string;
+  status: string;
+  invitedBy?: string;
+  token?: string;
+  expiresAt?: string;
+  createdAt?: string;
+}
+
+export interface SubscriptionRequest {
+  id: string;
+  userId: string;
+  plan: string;
+  period: string;
+  amount: string;
+  status: string;
+  notes?: string | null;
+  adminNotes?: string | null;
+  processedBy?: string | null;
+  processedAt?: string | null;
+  createdAt?: string | null;
+  user?: {
+    id: string;
+    username: string;
+    fullName?: string | null;
+    email?: string | null;
+    companyName?: string | null;
+  } | null;
+}
+
+export interface AdminNotification {
+  id: string;
+  type?: string;
+  userId: string;
+  title: string;
+  message?: string | null;
+  isRead: string;
+  createdAt?: string | null;
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  companyName?: string | null;
+  city?: string | null;
+  country?: string | null;
+  role: string;
+  createdAt?: string | null;
+}
+
+export interface EnterpriseRequest {
+  id: string;
+  userId: string;
+  status: string;
+  adminNotes?: string | null;
+  createdAt?: string | null;
+  user?: {
+    id: string;
+    username: string;
+    fullName?: string | null;
+    email?: string | null;
+    companyName?: string | null;
+  } | null;
 }

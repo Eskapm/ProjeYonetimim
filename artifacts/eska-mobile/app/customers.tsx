@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useState } from "react";
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
+import { ContactsEditor } from "@/components/ContactsEditor";
 import { EmptyState } from "@/components/EmptyState";
 import { FieldInput } from "@/components/FieldInput";
 import { FormSheet } from "@/components/FormSheet";
@@ -11,7 +12,7 @@ import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Customer } from "@/lib/types";
 
-const EMPTY: Partial<Customer> = { name: "", companyName: "", contactPerson: "", phone: "", email: "", address: "" };
+const EMPTY: Partial<Customer> = { name: "", companyName: "", contactPerson: "", phone: "", email: "", address: "", contacts: [] };
 
 export default function CustomersScreen() {
   const colors = useColors();
@@ -104,6 +105,7 @@ export default function CustomersScreen() {
         <FieldInput label="Telefon" value={form.phone ?? ""} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" placeholder="+90 5xx xxx xx xx" />
         <FieldInput label="E-posta" value={form.email ?? ""} onChangeText={(v) => setForm({ ...form, email: v })} keyboardType="email-address" placeholder="ornek@email.com" />
         <FieldInput label="Adres" value={form.address ?? ""} onChangeText={(v) => setForm({ ...form, address: v })} multiline placeholder="Adres" />
+        <ContactsEditor contacts={form.contacts ?? []} onChange={(contacts) => setForm({ ...form, contacts })} />
       </FormSheet>
     </View>
   );

@@ -10,9 +10,9 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
-import { Customer, ProgressPayment, Project, Subcontractor } from "@/lib/types";
+import { Contract, Customer, ProgressPayment, Project, Subcontractor } from "@/lib/types";
 
-const EMPTY: Partial<ProgressPayment> = { date: new Date().toISOString().split("T")[0], amount: "", status: "Bekliyor", direction: "Taşeron/Tedarikçiye", description: "" };
+const EMPTY: Partial<ProgressPayment> = { date: new Date().toISOString().split("T")[0], amount: "", status: "Bekliyor", paymentDirection: "Taşeron/Tedarikçiye", description: "" };
 const STATUS_OPTS = [{ label: "Bekliyor", value: "Bekliyor" }, { label: "Kısmi Ödendi", value: "Kısmi Ödendi" }, { label: "Ödendi", value: "Ödendi" }];
 const DIRECTION_OPTS = [{ label: "Müşteriye", value: "Müşteriye" }, { label: "Taşeron/Tedarikçiye", value: "Taşeron/Tedarikçiye" }];
 const STATUS_COLOR: Record<string, string> = { "Bekliyor": "#d4820a", "Kısmi Ödendi": "#0891b2", "Ödendi": "#059669" };
@@ -33,10 +33,12 @@ export default function HakedisScreen() {
   const { data: projects } = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
   const { data: customers } = useQuery({ queryKey: ["customers"], queryFn: () => api.get<Customer[]>("/customers") });
   const { data: subcontractors } = useQuery({ queryKey: ["subcontractors"], queryFn: () => api.get<Subcontractor[]>("/subcontractors") });
+  const { data: contracts } = useQuery({ queryKey: ["contracts"], queryFn: () => api.get<Contract[]>("/contracts") });
 
   const projectOptions = [{ label: "Proje Seçin", value: "" }, ...(projects ?? []).map((p) => ({ label: p.name, value: String(p.id) }))];
   const customerOptions = [{ label: "Müşteri Seçin", value: "" }, ...(customers ?? []).map((c) => ({ label: c.companyName ?? c.name, value: String(c.id) }))];
   const subOptions = [{ label: "Taşeron Seçin", value: "" }, ...(subcontractors ?? []).map((s) => ({ label: s.name, value: String(s.id) }))];
+  const contractOptions = [{ label: "Sözleşme Seçin", value: "" }, ...(contracts ?? []).filter((c) => !form.projectId || c.projectId === form.projectId).map((c) => ({ label: c.title, value: String(c.id) }))];
 
   const createMutation = useMutation({
     mutationFn: (body: Partial<ProgressPayment>) => api.post("/progress-payments", body),
@@ -72,6 +74,9 @@ export default function HakedisScreen() {
     ]);
   };
   const handleSave = () => {
+    if (!form.projectId) { Alert.alert("Hata", "Proje seçimi gereklidir."); return; }
+    if (!form.paymentNumber) { Alert.alert("Hata", "Hakediş numarası gereklidir."); return; }
+    if (!form.description) { Alert.alert("Hata", "Açıklama gereklidir."); return; }
     if (!form.amount || !form.date) { Alert.alert("Hata", "Tutar ve tarih gereklidir."); return; }
     if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
     else createMutation.mutate(form);
@@ -129,7 +134,7 @@ export default function HakedisScreen() {
               {item.description && <Text style={[styles.desc, { color: colors.foreground }]} numberOfLines={2}>{item.description}</Text>}
               <View style={styles.metaRow}>
                 <View style={styles.metaItem}><Feather name="calendar" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.date}</Text></View>
-                <View style={styles.metaItem}><Feather name="arrow-right" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.direction}</Text></View>
+                <View style={styles.metaItem}><Feather name="arrow-right" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.paymentDirection}</Text></View>
                 {item.projectName && <View style={styles.metaItem}><Feather name="briefcase" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.projectName}</Text></View>}
               </View>
               <View style={styles.amountRow}>
@@ -152,15 +157,30 @@ export default function HakedisScreen() {
         <Feather name="plus" size={26} color="#fff" />
       </TouchableOpacity>
       <FormSheet visible={showForm} title={editing ? "Hakedişi Düzenle" : "Yeni Hakediş"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
+        <FieldSelect label="Yön" value={form.paymentDirection ?? "Taşeron/Tedarikçiye"} options={DIRECTION_OPTS} onSelect={(v) => setForm({ ...form, paymentDirection: v })} />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
+        <FieldSelect label="Sözleşme" value={form.contractId ? String(form.contractId) : ""} options={contractOptions} onSelect={(v) => { const c = (contracts ?? []).find((x) => String(x.id) === v); setForm({ ...form, contractId: v || undefined, contractType: c?.contractType ?? form.contractType }); }} />
+        {form.paymentDirection === "Müşteriye" ? (
+          <FieldSelect label="Müşteri" value={form.customerId ? String(form.customerId) : ""} options={customerOptions} onSelect={(v) => setForm({ ...form, customerId: v || undefined })} />
+        ) : (
+          <FieldSelect label="Taşeron/Tedarikçi" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subOptions} onSelect={(v) => setForm({ ...form, subcontractorId: v || undefined })} />
+        )}
+        <FieldInput label="Hakediş No" value={form.paymentNumber != null ? String(form.paymentNumber) : ""} onChangeText={(v) => setForm({ ...form, paymentNumber: parseInt(v) || undefined })} keyboardType="number-pad" placeholder="1" />
         <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
+        <FieldInput label="Vade Tarihi" value={form.dueDate ?? ""} onChangeText={(v) => setForm({ ...form, dueDate: v })} placeholder="YYYY-MM-DD" />
+        <FieldInput label="Yapılan İş" value={form.workCompleted ?? ""} onChangeText={(v) => setForm({ ...form, workCompleted: v })} multiline placeholder="Tamamlanan iş açıklaması..." />
         <FieldInput label="Tutar (₺)" value={form.amount ?? ""} onChangeText={(v) => setForm({ ...form, amount: v })} keyboardType="decimal-pad" placeholder="0.00" required />
+        {form.contractType === "Maliyet + Kar" && (
+          <FieldInput label="Kar Oranı (%)" value={form.contractorFeeRate ?? ""} onChangeText={(v) => setForm({ ...form, contractorFeeRate: v })} keyboardType="decimal-pad" placeholder="0" />
+        )}
+        <FieldInput label="Brüt Tutar (₺)" value={form.grossAmount ?? ""} onChangeText={(v) => setForm({ ...form, grossAmount: v })} keyboardType="decimal-pad" placeholder="0.00" />
+        <FieldInput label="Avans Kesinti Oranı (%)" value={form.advanceDeductionRate ?? ""} onChangeText={(v) => setForm({ ...form, advanceDeductionRate: v })} keyboardType="decimal-pad" placeholder="0" />
+        <FieldInput label="Avans Kesintisi (₺)" value={form.advanceDeduction ?? ""} onChangeText={(v) => setForm({ ...form, advanceDeduction: v })} keyboardType="decimal-pad" placeholder="0.00" />
+        <FieldInput label="Net Ödeme (₺)" value={form.netPayment ?? ""} onChangeText={(v) => setForm({ ...form, netPayment: v })} keyboardType="decimal-pad" placeholder="0.00" />
         <FieldInput label="Tahsil Edilen (₺)" value={form.receivedAmount ?? ""} onChangeText={(v) => setForm({ ...form, receivedAmount: v })} keyboardType="decimal-pad" placeholder="0.00" />
         <FieldSelect label="Durum" value={form.status ?? "Bekliyor"} options={STATUS_OPTS} onSelect={(v) => setForm({ ...form, status: v })} />
-        <FieldSelect label="Yön" value={form.direction ?? "Taşeron/Tedarikçiye"} options={DIRECTION_OPTS} onSelect={(v) => setForm({ ...form, direction: v })} />
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Hakediş açıklaması..." />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
-        <FieldSelect label="Müşteri" value={form.customerId ? String(form.customerId) : ""} options={customerOptions} onSelect={(v) => setForm({ ...form, customerId: v || undefined })} />
-        <FieldSelect label="Taşeron" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subOptions} onSelect={(v) => setForm({ ...form, subcontractorId: v || undefined })} />
+        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setForm({ ...form, notes: v })} multiline placeholder="Ek notlar..." />
       </FormSheet>
     </View>
   );

@@ -3,12 +3,26 @@ import { useQuery } from "@tanstack/react-query";
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
+import { FieldSelect } from "@/components/FieldInput";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { BudgetItem, Invoice, Project, SiteDiaryEntry, Task, TimesheetEntry, Transaction } from "@/lib/types";
 
 type Tab = "Mali" | "Operasyonel" | "Projeler";
+type DateFilter = "all" | "this-month" | "this-year";
+
+function dateRange(filter: DateFilter): { start: Date | null; end: Date | null } {
+  const now = new Date();
+  switch (filter) {
+    case "this-month":
+      return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999) };
+    case "this-year":
+      return { start: new Date(now.getFullYear(), 0, 1), end: new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999) };
+    default:
+      return { start: null, end: null };
+  }
+}
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
@@ -38,6 +52,10 @@ const barStyles = StyleSheet.create({
 export default function ReportsScreen() {
   const colors = useColors();
   const [tab, setTab] = useState<Tab>("Mali");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("this-year");
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("all");
+  const [selectedWorkGroup, setSelectedWorkGroup] = useState<string>("all");
+  const [selectedCostGroup, setSelectedCostGroup] = useState<string>("all");
 
   const { data: transactions, isLoading: l1 } = useQuery({ queryKey: ["transactions"], queryFn: () => api.get<Transaction[]>("/transactions") });
   const { data: projects, isLoading: l2 } = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
@@ -49,18 +67,41 @@ export default function ReportsScreen() {
 
   if (l1 || l2) return <LoadingScreen />;
 
-  const txList = transactions ?? [];
+  const projectList = projects ?? [];
+  const allTx = transactions ?? [];
+  const { start, end } = dateRange(dateFilter);
+  const txList = allTx.filter((t) => {
+    if (start || end) {
+      const d = new Date(t.date);
+      if (start && d < start) return false;
+      if (end && d > end) return false;
+    }
+    if (selectedProjectId !== "all" && t.projectId !== selectedProjectId) return false;
+    if (selectedWorkGroup !== "all" && t.isGrubu !== selectedWorkGroup) return false;
+    if (selectedCostGroup !== "all" && t.rayicGrubu !== selectedCostGroup) return false;
+    return true;
+  });
   const totalIncome = txList.filter((t) => t.type === "Gelir").reduce((s, t) => s + parseFloat(t.amount ?? "0"), 0);
   const totalExpense = txList.filter((t) => t.type === "Gider").reduce((s, t) => s + parseFloat(t.amount ?? "0"), 0);
   const net = totalIncome - totalExpense;
 
-  const projectList = projects ?? [];
+  const workGroups = Array.from(new Set(allTx.map((t) => t.isGrubu).filter((v): v is string => !!v)));
+  const costGroups = Array.from(new Set(allTx.map((t) => t.rayicGrubu).filter((v): v is string => !!v)));
+
+  const invoicesInRange = (invoices ?? []).filter((inv) => {
+    if (!start && !end) return true;
+    const d = new Date(inv.date);
+    if (start && d < start) return false;
+    if (end && d > end) return false;
+    return true;
+  });
+  const totalKDV = invoicesInRange.reduce((s, inv) => s + parseFloat(inv.taxAmount ?? "0"), 0);
   const statusCount = projectList.reduce<Record<string, number>>((acc, p) => { acc[p.status] = (acc[p.status] ?? 0) + 1; return acc; }, {});
 
   const taskList = tasks ?? [];
   const taskStatusCount = taskList.reduce<Record<string, number>>((acc, t) => { acc[t.status] = (acc[t.status] ?? 0) + 1; return acc; }, {});
 
-  const totalHours = (timesheets ?? []).reduce((s, t) => s + parseFloat(t.hoursWorked ?? "0"), 0);
+  const totalHours = (timesheets ?? []).reduce((s, t) => s + parseFloat(t.hours ?? "0"), 0);
   const totalBudget = (budgetItems ?? []).reduce((s, i) => s + parseFloat(i.totalCost ?? "0"), 0);
 
   const invoiceList = invoices ?? [];
@@ -89,6 +130,44 @@ export default function ReportsScreen() {
         ))}
       </View>
 
+      {/* Filters */}
+      <Card>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Filtreler</Text>
+        <View style={styles.dateFilterRow}>
+          {([["all", "Tümü"], ["this-month", "Bu Ay"], ["this-year", "Bu Yıl"]] as [DateFilter, string][]).map(([val, label]) => (
+            <TouchableOpacity
+              key={val}
+              style={[styles.dateChip, { borderColor: dateFilter === val ? colors.primary : colors.border, backgroundColor: dateFilter === val ? colors.primary + "18" : "transparent", borderRadius: colors.radius - 4 }]}
+              onPress={() => setDateFilter(val)}
+            >
+              <Text style={[styles.dateChipText, { color: dateFilter === val ? colors.primary : colors.mutedForeground, fontWeight: dateFilter === val ? "600" : "400" }]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <FieldSelect
+          label="Proje"
+          value={selectedProjectId}
+          options={[{ label: "Tüm Projeler", value: "all" }, ...projectList.map((p) => ({ label: p.name, value: p.id }))]}
+          onSelect={setSelectedProjectId}
+        />
+        {workGroups.length > 0 && (
+          <FieldSelect
+            label="İş Grubu"
+            value={selectedWorkGroup}
+            options={[{ label: "Tüm İş Grupları", value: "all" }, ...workGroups.map((w) => ({ label: w, value: w }))]}
+            onSelect={setSelectedWorkGroup}
+          />
+        )}
+        {costGroups.length > 0 && (
+          <FieldSelect
+            label="Rayiç Grubu"
+            value={selectedCostGroup}
+            options={[{ label: "Tüm Rayiç Grupları", value: "all" }, ...costGroups.map((c) => ({ label: c, value: c }))]}
+            onSelect={setSelectedCostGroup}
+          />
+        )}
+      </Card>
+
       {tab === "Mali" && (
         <>
           <Card>
@@ -106,6 +185,20 @@ export default function ReportsScreen() {
             <View style={[styles.netRow, { backgroundColor: (net >= 0 ? colors.success : colors.destructive) + "12", borderRadius: colors.radius }]}>
               <Text style={[styles.netLabel, { color: colors.mutedForeground }]}>Net Kar/Zarar</Text>
               <Text style={[styles.netValue, { color: net >= 0 ? colors.success : colors.destructive }]}>{formatCurrency(net)}</Text>
+            </View>
+          </Card>
+
+          <Card>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Vergi Özeti (KDV)</Text>
+            <View style={styles.statRow}>
+              <View style={styles.stat}>
+                <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Toplam KDV (Fatura)</Text>
+                <Text style={[styles.statValue, { color: colors.foreground }]}>{formatCurrency(totalKDV)}</Text>
+              </View>
+              <View style={styles.stat}>
+                <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Faturalar</Text>
+                <Text style={[styles.statValue, { color: colors.foreground }]}>{invoicesInRange.length} fatura</Text>
+              </View>
             </View>
           </Card>
 
@@ -234,6 +327,9 @@ const styles = StyleSheet.create({
   tabRow: { flexDirection: "row", borderWidth: 1, borderRadius: 10, padding: 4, gap: 4, marginBottom: 4 },
   tabBtn: { flex: 1, paddingVertical: 8, alignItems: "center" },
   tabText: { fontSize: 13 },
+  dateFilterRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
+  dateChip: { flex: 1, borderWidth: 1, paddingVertical: 8, alignItems: "center" },
+  dateChipText: { fontSize: 13 },
   sectionTitle: { fontSize: 15, fontWeight: "700", marginBottom: 14 },
   statRow: { flexDirection: "row", gap: 16, marginBottom: 12 },
   stat: { flex: 1 },

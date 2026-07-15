@@ -527,7 +527,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   container: { paddingHorizontal: 24, gap: 20 },
   logoArea: { alignItems: "center", gap: 8 },
-  logo: { width: 90, height: 90 },
+  logo: { width: 160, height: 160 },
   appName: { fontSize: 26, fontWeight: "700" },
   subtitle: { fontSize: 13 },
   tabBar: { flexDirection: "row", padding: 4, gap: 4 },

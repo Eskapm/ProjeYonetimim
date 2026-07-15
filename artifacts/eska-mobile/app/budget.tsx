@@ -12,7 +12,7 @@ import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { BudgetItem, Project } from "@/lib/types";
 
-const EMPTY: Partial<BudgetItem> = { name: "", quantity: "", unit: "", unitPrice: "", isGrubu: "", rayicGrubu: "", status: "Başlamadı", progress: 0 };
+const EMPTY: Partial<BudgetItem> = { name: "", quantity: "", unit: "", unitPrice: "", isGrubu: "", rayicGrubu: "", status: "Başlamadı", progress: 0, startDate: new Date().toISOString().split("T")[0] };
 const IS_GRUBU_OPTS = [
   { label: "Seçin", value: "" },
   { label: "Kaba İmalat", value: "Kaba İmalat" },
@@ -20,6 +20,14 @@ const IS_GRUBU_OPTS = [
   { label: "Mekanik Tesisat", value: "Mekanik Tesisat" },
   { label: "Elektrik Tesisat", value: "Elektrik Tesisat" },
   { label: "Çevre Düzenlemesi", value: "Çevre Düzenlemesi ve Altyapı" },
+  { label: "Genel Giderler", value: "Genel Giderler ve Endirekt Giderler" },
+];
+const RAYIC_GRUBU_OPTS = [
+  { label: "Seçin", value: "" },
+  { label: "Malzeme", value: "Malzeme" },
+  { label: "İşçilik", value: "İşçilik" },
+  { label: "Makine Ekipman", value: "Makine Ekipman" },
+  { label: "Paket", value: "Paket" },
   { label: "Genel Giderler", value: "Genel Giderler ve Endirekt Giderler" },
 ];
 const STATUS_OPTS = [
@@ -78,23 +86,31 @@ export default function BudgetScreen() {
   };
   const handleSave = () => {
     if (!form.name) { Alert.alert("Hata", "Kalem adı gereklidir."); return; }
-    const qty = parseFloat(form.quantity ?? "0");
-    const price = parseFloat(form.unitPrice ?? "0");
-    const body = { ...form, totalCost: String((qty * price).toFixed(2)) };
-    if (editing) updateMutation.mutate({ id: String(editing.id), body });
-    else createMutation.mutate(body);
+    if (!form.isGrubu || !form.rayicGrubu) { Alert.alert("Hata", "İş grubu ve rayiç grubu gereklidir."); return; }
+    if (!form.projectId) { Alert.alert("Hata", "Proje seçimi gereklidir."); return; }
+    if (!form.quantity || !form.unit || !form.unitPrice) { Alert.alert("Hata", "Miktar, birim ve birim fiyat gereklidir."); return; }
+    if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
+    else createMutation.mutate(form);
   };
 
-  const totalBudget = (data ?? []).reduce((s, i) => s + parseFloat(i.totalCost ?? "0"), 0);
+  const itemTotal = (i: BudgetItem) => parseFloat(i.quantity ?? "0") * parseFloat(i.unitPrice ?? "0");
+  const totalBudget = (data ?? []).reduce((s, i) => s + itemTotal(i), 0);
+  const totalActual = (data ?? []).reduce((s, i) => (i.actualQuantity && i.actualUnitPrice ? s + parseFloat(i.actualQuantity) * parseFloat(i.actualUnitPrice) : s), 0);
 
   if (isLoading) return <LoadingScreen />;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={[styles.totalCard, { backgroundColor: colors.primary + "18", borderRadius: colors.radius }]}>
-          <Text style={[styles.totalLabel, { color: colors.primary }]}>Toplam Bütçe</Text>
-          <Text style={[styles.totalValue, { color: colors.primary }]}>{formatCurrency(totalBudget)}</Text>
+        <View style={styles.totalRow}>
+          <View style={[styles.totalCard, { flex: 1, backgroundColor: colors.primary + "18", borderRadius: colors.radius }]}>
+            <Text style={[styles.totalLabel, { color: colors.primary }]}>Toplam Bütçe</Text>
+            <Text style={[styles.totalValue, { color: colors.primary }]}>{formatCurrency(totalBudget)}</Text>
+          </View>
+          <View style={[styles.totalCard, { flex: 1, backgroundColor: colors.success + "18", borderRadius: colors.radius }]}>
+            <Text style={[styles.totalLabel, { color: colors.success }]}>Gerçekleşen</Text>
+            <Text style={[styles.totalValue, { color: colors.success }]}>{formatCurrency(totalActual)}</Text>
+          </View>
         </View>
       </View>
       <View style={[styles.projectFilter, { borderBottomColor: colors.border }]}>
@@ -112,7 +128,7 @@ export default function BudgetScreen() {
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.primary} />}
         ListEmptyComponent={<EmptyState icon="bar-chart-2" title="Bütçe kalemi yok" subtitle="Yeni bir bütçe kalemi ekleyin." />}
         renderItem={({ item }) => {
-          const total = parseFloat(item.totalCost ?? "0");
+          const total = itemTotal(item);
           const statusColor = STATUS_COLOR[item.status ?? "Başlamadı"] ?? colors.primary;
           return (
             <Card>
@@ -155,13 +171,18 @@ export default function BudgetScreen() {
       <FormSheet visible={showForm} title={editing ? "Kalemi Düzenle" : "Yeni Bütçe Kalemi"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
         <FieldInput label="Kalem Adı" value={form.name ?? ""} onChangeText={(v) => setForm({ ...form, name: v })} placeholder="Bütçe kalemi adı" required />
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Açıklama..." />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={formProjectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
         <FieldSelect label="İş Grubu" value={form.isGrubu ?? ""} options={IS_GRUBU_OPTS} onSelect={(v) => setForm({ ...form, isGrubu: v })} />
+        <FieldSelect label="Rayiç Grubu" value={form.rayicGrubu ?? ""} options={RAYIC_GRUBU_OPTS} onSelect={(v) => setForm({ ...form, rayicGrubu: v })} />
         <FieldInput label="Miktar" value={form.quantity ?? ""} onChangeText={(v) => setForm({ ...form, quantity: v })} keyboardType="decimal-pad" placeholder="0" />
         <FieldInput label="Birim" value={form.unit ?? ""} onChangeText={(v) => setForm({ ...form, unit: v })} placeholder="m², adet, ton..." />
         <FieldInput label="Birim Fiyat (₺)" value={form.unitPrice ?? ""} onChangeText={(v) => setForm({ ...form, unitPrice: v })} keyboardType="decimal-pad" placeholder="0.00" />
+        <FieldInput label="Başlangıç Tarihi" value={form.startDate ?? ""} onChangeText={(v) => setForm({ ...form, startDate: v })} placeholder="YYYY-MM-DD" />
+        <FieldInput label="Bitiş Tarihi" value={form.endDate ?? ""} onChangeText={(v) => setForm({ ...form, endDate: v })} placeholder="YYYY-MM-DD" />
         <FieldSelect label="Durum" value={form.status ?? "Başlamadı"} options={STATUS_OPTS} onSelect={(v) => setForm({ ...form, status: v })} />
         <FieldInput label="İlerleme (%)" value={form.progress != null ? String(form.progress) : ""} onChangeText={(v) => setForm({ ...form, progress: parseInt(v) || 0 })} keyboardType="number-pad" placeholder="0-100" />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={formProjectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
+        <FieldInput label="Gerçekleşen Miktar" value={form.actualQuantity ?? ""} onChangeText={(v) => setForm({ ...form, actualQuantity: v })} keyboardType="decimal-pad" placeholder="0" />
+        <FieldInput label="Gerçekleşen Birim Fiyat (₺)" value={form.actualUnitPrice ?? ""} onChangeText={(v) => setForm({ ...form, actualUnitPrice: v })} keyboardType="decimal-pad" placeholder="0.00" />
       </FormSheet>
     </View>
   );
@@ -170,6 +191,7 @@ export default function BudgetScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   header: { padding: 16, paddingBottom: 12, borderBottomWidth: 1 },
+  totalRow: { flexDirection: "row", gap: 10 },
   totalCard: { padding: 14 },
   totalLabel: { fontSize: 13, fontWeight: "500" },
   totalValue: { fontSize: 22, fontWeight: "700", marginTop: 2 },

@@ -13,7 +13,7 @@ import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
 import { Customer, Invoice, Project, Subcontractor } from "@/lib/types";
 
-const EMPTY: Partial<Invoice> = { type: "Satış", status: "Ödenmedi", date: new Date().toISOString().split("T")[0], subtotal: "", vatRate: 20, total: "", description: "" };
+const EMPTY: Partial<Invoice> = { type: "Satış", status: "Ödenmedi", date: new Date().toISOString().split("T")[0], subtotal: "", taxRate: 20, total: "", paidAmount: "", description: "", notes: "" };
 const TYPE_OPTS = [{ label: "Satış", value: "Satış" }, { label: "Alış", value: "Alış" }];
 const STATUS_OPTS = [{ label: "Ödenmedi", value: "Ödenmedi" }, { label: "Kısmi Ödendi", value: "Kısmi Ödendi" }, { label: "Ödendi", value: "Ödendi" }];
 const STATUS_COLOR: Record<string, string> = { "Ödenmedi": "#c0392b", "Kısmi Ödendi": "#d4820a", "Ödendi": "#1a7a4a" };
@@ -35,9 +35,11 @@ export default function InvoicesScreen() {
   const { data, isLoading, refetch, isRefetching } = useQuery({ queryKey: ["invoices"], queryFn: () => api.get<Invoice[]>("/invoices") });
   const { data: projects } = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
   const { data: customers } = useQuery({ queryKey: ["customers"], queryFn: () => api.get<Customer[]>("/customers") });
+  const { data: subcontractors } = useQuery({ queryKey: ["subcontractors"], queryFn: () => api.get<Subcontractor[]>("/subcontractors") });
 
   const projectOptions = [{ label: "Proje Seçin", value: "" }, ...(projects ?? []).map((p) => ({ label: p.name, value: String(p.id) }))];
   const customerOptions = [{ label: "Müşteri Seçin", value: "" }, ...(customers ?? []).map((c) => ({ label: c.companyName ?? c.name, value: String(c.id) }))];
+  const subOptions = [{ label: "Taşeron/Tedarikçi Seçin", value: "" }, ...(subcontractors ?? []).map((s) => ({ label: s.name, value: String(s.id) }))];
 
   const createMutation = useMutation({
     mutationFn: (body: Partial<Invoice>) => api.post("/invoices", body),
@@ -69,9 +71,9 @@ export default function InvoicesScreen() {
   const handleSave = () => {
     if (!form.subtotal || !form.date) { Alert.alert("Hata", "Tutar ve tarih gereklidir."); return; }
     const subtotal = parseFloat(form.subtotal ?? "0");
-    const vat = subtotal * (form.vatRate ?? 20) / 100;
-    const total = subtotal + vat;
-    const body = { ...form, vatAmount: String(vat.toFixed(2)), total: String(total.toFixed(2)) };
+    const tax = subtotal * (form.taxRate ?? 20) / 100;
+    const total = subtotal + tax;
+    const body = { ...form, taxAmount: String(tax.toFixed(2)), total: String(total.toFixed(2)) };
     if (editing) updateMutation.mutate({ id: String(editing.id), body });
     else createMutation.mutate(body);
   };
@@ -152,10 +154,16 @@ export default function InvoicesScreen() {
         <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
         <FieldInput label="Vade Tarihi" value={form.dueDate ?? ""} onChangeText={(v) => setForm({ ...form, dueDate: v })} placeholder="YYYY-MM-DD" />
         <FieldInput label="KDV Hariç Tutar (₺)" value={form.subtotal ?? ""} onChangeText={(v) => setForm({ ...form, subtotal: v })} keyboardType="decimal-pad" placeholder="0.00" required />
-        <FieldInput label="KDV Oranı (%)" value={form.vatRate != null ? String(form.vatRate) : "20"} onChangeText={(v) => setForm({ ...form, vatRate: parseInt(v) || 0 })} keyboardType="number-pad" placeholder="20" />
+        <FieldInput label="KDV Oranı (%)" value={form.taxRate != null ? String(form.taxRate) : "20"} onChangeText={(v) => setForm({ ...form, taxRate: parseInt(v) || 0 })} keyboardType="number-pad" placeholder="20" />
+        <FieldInput label="Ödenen Tutar (₺)" value={form.paidAmount ?? ""} onChangeText={(v) => setForm({ ...form, paidAmount: v })} keyboardType="decimal-pad" placeholder="0.00" />
         <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Fatura açıklaması" />
+        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setForm({ ...form, notes: v })} multiline placeholder="Ek notlar" />
         <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
-        <FieldSelect label="Müşteri" value={form.customerId ? String(form.customerId) : ""} options={customerOptions} onSelect={(v) => setForm({ ...form, customerId: v || undefined })} />
+        {form.type === "Alış" ? (
+          <FieldSelect label="Taşeron/Tedarikçi" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subOptions} onSelect={(v) => setForm({ ...form, subcontractorId: v || undefined })} />
+        ) : (
+          <FieldSelect label="Müşteri" value={form.customerId ? String(form.customerId) : ""} options={customerOptions} onSelect={(v) => setForm({ ...form, customerId: v || undefined })} />
+        )}
       </FormSheet>
     </View>
   );

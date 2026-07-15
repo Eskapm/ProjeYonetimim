@@ -10,9 +10,18 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
-import { Project, TimesheetEntry } from "@/lib/types";
+import { Project, Subcontractor, TimesheetEntry } from "@/lib/types";
 
-const EMPTY: Partial<TimesheetEntry> = { date: new Date().toISOString().split("T")[0], workerName: "", hoursWorked: "8", description: "" };
+const IS_GRUBU_OPTS = [
+  { label: "Kaba İmalat", value: "Kaba İmalat" },
+  { label: "İnce İmalat", value: "İnce İmalat" },
+  { label: "Mekanik Tesisat", value: "Mekanik Tesisat" },
+  { label: "Elektrik Tesisat", value: "Elektrik Tesisat" },
+  { label: "Çevre Düzenlemesi ve Altyapı", value: "Çevre Düzenlemesi ve Altyapı" },
+  { label: "Genel Giderler ve Endirekt Giderler", value: "Genel Giderler ve Endirekt Giderler" },
+];
+
+const EMPTY: Partial<TimesheetEntry> = { date: new Date().toISOString().split("T")[0], isGrubu: "", workerCount: undefined, hours: "8", notes: "", subcontractorId: null };
 
 export default function TimesheetScreen() {
   const colors = useColors();
@@ -24,7 +33,11 @@ export default function TimesheetScreen() {
 
   const { data, isLoading, refetch, isRefetching } = useQuery({ queryKey: ["timesheets"], queryFn: () => api.get<TimesheetEntry[]>("/timesheets") });
   const { data: projects } = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
+  const { data: subcontractors } = useQuery({ queryKey: ["subcontractors"], queryFn: () => api.get<Subcontractor[]>("/subcontractors") });
   const projectOptions = [{ label: "Proje Seçin", value: "" }, ...(projects ?? []).map((p) => ({ label: p.name, value: String(p.id) }))];
+  const subcontractorOptions = [{ label: "Belirtilmedi", value: "" }, ...(subcontractors ?? []).map((s) => ({ label: s.name, value: String(s.id) }))];
+  const projectName = (id?: string) => (projects ?? []).find((p) => String(p.id) === String(id))?.name;
+  const subName = (id?: string | null) => (subcontractors ?? []).find((s) => String(s.id) === String(id))?.name;
 
   const createMutation = useMutation({
     mutationFn: (body: Partial<TimesheetEntry>) => api.post("/timesheets", body),
@@ -34,6 +47,7 @@ export default function TimesheetScreen() {
   const updateMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<TimesheetEntry> }) => api.patch(`/timesheets/${id}`, body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["timesheets"] }); setShowForm(false); setEditing(null); },
+    onError: (e: any) => Alert.alert("Hata", e?.message ?? "Güncelleme başarısız."),
   });
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/timesheets/${id}`),
@@ -41,28 +55,40 @@ export default function TimesheetScreen() {
   });
 
   const openCreate = () => { setEditing(null); setForm({ ...EMPTY, projectId: activeProjectId || undefined }); setShowForm(true); };
-  const openEdit = (e: TimesheetEntry) => { setEditing(e); setForm({ ...e }); setShowForm(true); };
+  const openEdit = (e: TimesheetEntry) => { setEditing(e); setForm({ ...e, subcontractorId: e.subcontractorId ?? null }); setShowForm(true); };
   const confirmDelete = (e: TimesheetEntry) => {
-    Alert.alert("Sil", `${e.workerName} - ${e.date} kaydı silinsin mi?`, [
+    Alert.alert("Sil", `${e.isGrubu} - ${e.date} kaydı silinsin mi?`, [
       { text: "İptal", style: "cancel" },
       { text: "Sil", style: "destructive", onPress: () => deleteMutation.mutate(String(e.id)) },
     ]);
   };
   const handleSave = () => {
-    if (!form.workerName || !form.date) { Alert.alert("Hata", "İşçi adı ve tarih gereklidir."); return; }
-    if (editing) updateMutation.mutate({ id: String(editing.id), body: form });
-    else createMutation.mutate(form);
+    if (!form.projectId) { Alert.alert("Hata", "Proje seçilmelidir."); return; }
+    if (!form.isGrubu) { Alert.alert("Hata", "İş grubu gereklidir."); return; }
+    if (!form.date) { Alert.alert("Hata", "Tarih gereklidir."); return; }
+    if (form.workerCount == null || isNaN(form.workerCount)) { Alert.alert("Hata", "İşçi sayısı gereklidir."); return; }
+    if (!form.hours) { Alert.alert("Hata", "Çalışma saati gereklidir."); return; }
+    const body: any = { ...form, subcontractorId: form.subcontractorId || null, notes: form.notes || null };
+    if (editing) updateMutation.mutate({ id: String(editing.id), body });
+    else createMutation.mutate(body);
   };
 
-  const totalHours = (data ?? []).reduce((s, e) => s + parseFloat(e.hoursWorked ?? "0"), 0);
+  const totalWorkers = (data ?? []).reduce((s, e) => s + (e.workerCount ?? 0), 0);
+  const totalHours = (data ?? []).reduce((s, e) => s + parseFloat(e.hours ?? "0"), 0);
 
   if (isLoading) return <LoadingScreen />;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <View style={[styles.totalCard, { backgroundColor: colors.primary + "18", margin: 16, marginBottom: 8, borderRadius: colors.radius }]}>
-        <Text style={[styles.totalLabel, { color: colors.primary }]}>Toplam Mesai</Text>
-        <Text style={[styles.totalValue, { color: colors.primary }]}>{totalHours.toLocaleString("tr-TR")} saat</Text>
+      <View style={styles.summaryRow}>
+        <View style={[styles.totalCard, { backgroundColor: colors.primary + "18", borderRadius: colors.radius }]}>
+          <Text style={[styles.totalLabel, { color: colors.primary }]}>Toplam İşçi</Text>
+          <Text style={[styles.totalValue, { color: colors.primary }]}>{totalWorkers.toLocaleString("tr-TR")}</Text>
+        </View>
+        <View style={[styles.totalCard, { backgroundColor: colors.primary + "18", borderRadius: colors.radius }]}>
+          <Text style={[styles.totalLabel, { color: colors.primary }]}>Toplam Saat</Text>
+          <Text style={[styles.totalValue, { color: colors.primary }]}>{totalHours.toLocaleString("tr-TR")}</Text>
+        </View>
       </View>
       <FlatList
         data={data ?? []}
@@ -74,14 +100,15 @@ export default function TimesheetScreen() {
           <Card>
             <View style={styles.row}>
               <View style={[styles.hoursBadge, { backgroundColor: colors.primary + "18" }]}>
-                <Text style={[styles.hours, { color: colors.primary }]}>{item.hoursWorked}</Text>
-                <Text style={[styles.hoursLabel, { color: colors.primary }]}>saat</Text>
+                <Text style={[styles.hours, { color: colors.primary }]}>{item.workerCount}</Text>
+                <Text style={[styles.hoursLabel, { color: colors.primary }]}>işçi</Text>
               </View>
               <View style={styles.info}>
-                <Text style={[styles.workerName, { color: colors.foreground }]}>{item.workerName ?? "Bilinmiyor"}</Text>
-                <Text style={[styles.date, { color: colors.mutedForeground }]}>{item.date}</Text>
-                {item.projectName && <Text style={[styles.project, { color: colors.mutedForeground }]}>{item.projectName}</Text>}
-                {item.description && <Text style={[styles.desc, { color: colors.mutedForeground }]} numberOfLines={1}>{item.description}</Text>}
+                <Text style={[styles.workerName, { color: colors.foreground }]}>{item.isGrubu}</Text>
+                <Text style={[styles.date, { color: colors.mutedForeground }]}>{item.date} · {item.hours} saat</Text>
+                {(item.projectName ?? projectName(item.projectId)) && <Text style={[styles.project, { color: colors.mutedForeground }]}>{item.projectName ?? projectName(item.projectId)}</Text>}
+                {(item.subcontractorName ?? subName(item.subcontractorId)) && <Text style={[styles.project, { color: colors.mutedForeground }]}>{item.subcontractorName ?? subName(item.subcontractorId)}</Text>}
+                {item.notes && <Text style={[styles.desc, { color: colors.mutedForeground }]} numberOfLines={1}>{item.notes}</Text>}
               </View>
               <View style={styles.actions}>
                 <TouchableOpacity onPress={() => openEdit(item)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -99,11 +126,13 @@ export default function TimesheetScreen() {
         <Feather name="plus" size={26} color="#fff" />
       </TouchableOpacity>
       <FormSheet visible={showForm} title={editing ? "Kaydı Düzenle" : "Yeni Puantaj"} onClose={() => { setShowForm(false); setEditing(null); }} onSave={handleSave} saving={createMutation.isPending || updateMutation.isPending}>
-        <FieldInput label="İşçi Adı" value={form.workerName ?? ""} onChangeText={(v) => setForm({ ...form, workerName: v })} placeholder="Ad Soyad" required />
+        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} required />
+        <FieldSelect label="İş Grubu" value={form.isGrubu ?? ""} options={IS_GRUBU_OPTS} onSelect={(v) => setForm({ ...form, isGrubu: v })} required />
+        <FieldSelect label="Taşeron" value={form.subcontractorId ? String(form.subcontractorId) : ""} options={subcontractorOptions} onSelect={(v) => setForm({ ...form, subcontractorId: v || null })} />
         <FieldInput label="Tarih" value={form.date ?? ""} onChangeText={(v) => setForm({ ...form, date: v })} placeholder="YYYY-MM-DD" required />
-        <FieldInput label="Çalışma Süresi (saat)" value={form.hoursWorked ?? ""} onChangeText={(v) => setForm({ ...form, hoursWorked: v })} keyboardType="decimal-pad" placeholder="8" />
-        <FieldInput label="Açıklama" value={form.description ?? ""} onChangeText={(v) => setForm({ ...form, description: v })} multiline placeholder="Yapılan iş..." />
-        <FieldSelect label="Proje" value={form.projectId ? String(form.projectId) : ""} options={projectOptions} onSelect={(v) => setForm({ ...form, projectId: v || undefined })} />
+        <FieldInput label="İşçi Sayısı" value={form.workerCount != null ? String(form.workerCount) : ""} onChangeText={(v) => setForm({ ...form, workerCount: parseInt(v) || undefined })} keyboardType="number-pad" placeholder="0" required />
+        <FieldInput label="Çalışma Süresi (saat)" value={form.hours ?? ""} onChangeText={(v) => setForm({ ...form, hours: v })} keyboardType="decimal-pad" placeholder="8" required />
+        <FieldInput label="Notlar" value={form.notes ?? ""} onChangeText={(v) => setForm({ ...form, notes: v })} multiline placeholder="Notlar..." />
       </FormSheet>
     </View>
   );
@@ -111,7 +140,8 @@ export default function TimesheetScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  totalCard: { padding: 14 },
+  summaryRow: { flexDirection: "row", gap: 8, margin: 16, marginBottom: 8 },
+  totalCard: { flex: 1, padding: 14 },
   totalLabel: { fontSize: 13, fontWeight: "500" },
   totalValue: { fontSize: 22, fontWeight: "700", marginTop: 2 },
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120 },
