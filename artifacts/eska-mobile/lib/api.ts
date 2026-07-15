@@ -105,7 +105,16 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   const contentType = res.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
-    return res.json() as Promise<T>;
+    const data = await res.json();
+    // React Native blocks Set-Cookie header access; server returns cookie in body
+    if (data && typeof data === "object" && "_sessionCookie" in data) {
+      const { _sessionCookie, ...rest } = data as Record<string, unknown>;
+      if (typeof _sessionCookie === "string" && _sessionCookie) {
+        await persistCookie(_sessionCookie);
+      }
+      return rest as T;
+    }
+    return data as T;
   }
   return null as unknown as T;
 }

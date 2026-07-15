@@ -51,8 +51,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [fetchUser]);
 
   const login = useCallback(async (username: string, password: string) => {
-    await api.post<User>("/login", { username, password });
-    const me = await api.get<User>("/user");
+    // Server returns the user in the login response body.
+    // _sessionCookie is stripped by api.ts and stored; no extra /user call needed.
+    const me = await api.post<User>("/login", { username, password });
     setUser(me);
   }, []);
 

@@ -4,6 +4,7 @@ import { Express } from "express";
 import session from "express-session";
 import { scrypt, randomBytes, timingSafeEqual, createHash } from "crypto";
 import { promisify } from "util";
+import cookieSignature from "cookie-signature";
 import { storage } from "./storage";
 import { User as SelectUser, registerUserSchema, passwordSchema } from "@workspace/db";
 import { sendNewRegistrationNotification } from "./email";
@@ -203,12 +204,24 @@ export function setupAuth(app: Express) {
       if (!user) {
         return res.status(401).json({ message: info?.message || "Kullanıcı adı veya şifre hatalı." });
       }
-      req.logIn(user, (err) => {
-        if (err) {
+      req.logIn(user, (loginErr) => {
+        if (loginErr) {
           return res.status(500).json({ message: "Oturum başlatılamadı." });
         }
-        const { password: _, ...userWithoutPassword } = user;
-        res.status(200).json(userWithoutPassword);
+        // Force-save the session so it exists in the store before we read the ID.
+        req.session.save((saveErr) => {
+          if (saveErr) {
+            return res.status(500).json({ message: "Oturum kaydedilemedi." });
+          }
+          // React Native cannot read Set-Cookie headers via JavaScript (security restriction).
+          // We construct the signed cookie value and include it in the response body so the
+          // mobile client can persist it manually and send it as a Cookie header.
+          const secret = sessionSecret || "dev-secret-change-in-production";
+          const signed = "s:" + cookieSignature.sign(req.sessionID, secret);
+          const _sessionCookie = `connect.sid=${encodeURIComponent(signed)}`;
+          const { password: _, ...userWithoutPassword } = user;
+          res.status(200).json({ ...userWithoutPassword, _sessionCookie });
+        });
       });
     })(req, res, next);
   });
