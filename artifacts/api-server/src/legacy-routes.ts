@@ -448,16 +448,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/transactions", requireSubscriber, async (req, res) => {
     try {
       const user = req.user as any;
-      const transactions = await storage.getTransactions();
+      const projectIdFilter = req.query.projectId as string | undefined;
+      let transactions = await storage.getTransactions();
       
       // Demo kullanıcılar sadece kendi projelerine ait işlemleri görebilir
       if (user.role === "demo") {
         const userProjects = await storage.getProjectsByUserId(user.id);
         const userProjectIds = userProjects.map(p => p.id);
-        const filteredTransactions = transactions.filter(t => 
+        transactions = transactions.filter(t => 
           t.projectId && userProjectIds.includes(t.projectId)
         );
-        return res.json(filteredTransactions);
+      }
+
+      if (projectIdFilter) {
+        transactions = transactions.filter(t => String(t.projectId) === String(projectIdFilter));
       }
       
       res.json(transactions);

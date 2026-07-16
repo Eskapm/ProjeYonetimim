@@ -58,8 +58,8 @@ export default function ProjectDetailScreen() {
     enabled: !!id,
   });
   const { data: transactions } = useQuery({
-    queryKey: ["transactions"],
-    queryFn: () => api.get<Transaction[]>("/transactions"),
+    queryKey: ["transactions", { projectId: id }],
+    queryFn: () => api.get<Transaction[]>(`/transactions?projectId=${id}`),
     enabled: !!id,
   });
   const { data: tasks } = useQuery({
@@ -86,7 +86,7 @@ export default function ProjectDetailScreen() {
 
   if (isLoading || !project) return <LoadingScreen />;
 
-  const projectTransactions = (transactions ?? []).filter((t) => String(t.projectId) === String(id));
+  const projectTransactions = transactions ?? [];
   const projectTasks = (tasks ?? []).filter((t) => String(t.projectId) === String(id));
   const projectDiary = (diary ?? []).filter((d) => String(d.projectId) === String(id));
   const projectTimesheets = (timesheets ?? []).filter((t) => String(t.projectId) === String(id));
@@ -97,6 +97,7 @@ export default function ProjectDetailScreen() {
   const totalHours = projectTimesheets.reduce((s, t) => s + parseFloat(t.hours ?? "0"), 0);
   const completedTasks = projectTasks.filter((t) => t.status === "Tamamlandı").length;
   const statusColor = STATUS_COLOR[project.status] ?? colors.primary;
+  const recentTransactions = [...projectTransactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
   const TABS: DetailTab[] = ["Özet", "Bütçe", "Görevler", "İşlemler", "Şantiye"];
 
@@ -176,8 +177,53 @@ export default function ProjectDetailScreen() {
               </View>
             </View>
 
+            {/* Recent Transactions */}
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Son İşlemler</Text>
+            {recentTransactions.length === 0 ? (
+              <View style={[styles.emptyTxBox, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: colors.radius }]}>
+                <Text style={[styles.emptyTxText, { color: colors.mutedForeground }]}>Henüz işlem yok</Text>
+                <TouchableOpacity onPress={() => router.push(`/transactions?projectId=${id}&openForm=1` as any)}>
+                  <Text style={[styles.emptyTxLink, { color: colors.primary }]}>İşlem ekle →</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <Card>
+                {recentTransactions.map((tx, idx) => (
+                  <View
+                    key={tx.id}
+                    style={[
+                      styles.recentTxRow,
+                      { borderBottomColor: colors.border },
+                      idx < recentTransactions.length - 1 && styles.recentTxBorder,
+                    ]}
+                  >
+                    <View style={styles.recentTxInfo}>
+                      <Text style={[styles.recentTxDesc, { color: colors.foreground }]} numberOfLines={1}>
+                        {tx.description ?? "(Açıklama yok)"}
+                      </Text>
+                      <Text style={[styles.recentTxDate, { color: colors.mutedForeground }]}>{tx.date}</Text>
+                    </View>
+                    <Text style={[styles.recentTxAmount, { color: tx.type === "Gelir" ? colors.success : colors.destructive }]}>
+                      {tx.type === "Gelir" ? "+" : "-"}{formatCurrency(parseFloat(tx.amount))}
+                    </Text>
+                  </View>
+                ))}
+                {projectTransactions.length > 5 && (
+                  <TouchableOpacity
+                    style={styles.recentTxMore}
+                    onPress={() => setTab("İşlemler")}
+                  >
+                    <Text style={[styles.recentTxMoreText, { color: colors.primary }]}>
+                      Tümünü gör ({projectTransactions.length})
+                    </Text>
+                    <Feather name="chevron-right" size={14} color={colors.primary} />
+                  </TouchableOpacity>
+                )}
+              </Card>
+            )}
+
             {/* Quick Actions */}
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Hızlı Ekle</Text>
+            <Text style={[styles.sectionTitle, { color: colors.foreground, marginTop: 16 }]}>Hızlı Ekle</Text>
             <View style={styles.quickGrid}>
               {quickActions.map((qa) => (
                 <TouchableOpacity
@@ -391,4 +437,15 @@ const styles = StyleSheet.create({
   diaryNotes: { fontSize: 13, lineHeight: 18 },
   diaryMeta: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 },
   diaryMetaText: { fontSize: 12 },
+  emptyTxBox: { padding: 16, borderWidth: 1, alignItems: "center", gap: 6, marginBottom: 12 },
+  emptyTxText: { fontSize: 13 },
+  emptyTxLink: { fontSize: 13, fontWeight: "600" },
+  recentTxRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+  recentTxBorder: { borderBottomWidth: 1 },
+  recentTxInfo: { flex: 1 },
+  recentTxDesc: { fontSize: 13, fontWeight: "500" },
+  recentTxDate: { fontSize: 11, marginTop: 2 },
+  recentTxAmount: { fontSize: 13, fontWeight: "700" },
+  recentTxMore: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingTop: 10, marginTop: 4 },
+  recentTxMoreText: { fontSize: 13, fontWeight: "600" },
 });
