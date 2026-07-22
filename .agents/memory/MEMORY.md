@@ -1,2 +1,3 @@
 - [Mobile-web field parity](mobile-web-parity.md) — mobile form fields must match DB insert schema names exactly; validate notNull fields client-side.
 - [Android SecureStore fallback](android-secure-store-fallback.md) — SecureStore fails on Android without a screen lock; AsyncStorage is the fallback; both stores must be cleared on logout.
+- [Mobile session auth](mobile-session-auth.md) — Cookie header is forbidden in browsers; use X-Auth-Token header + PostgreSQL session store instead of Cookie/MemoryStore.

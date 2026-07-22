@@ -75,6 +75,41 @@ export function setupAuth(app: Express) {
   app.use(passport.initialize());
   app.use(passport.session());
 
+  // Mobile clients cannot set the Cookie header (browsers block it as a forbidden header).
+  // Instead, the mobile client sends the signed session cookie value via X-Auth-Token header.
+  // We verify the signature, look up the session, and authenticate the request — exactly
+  // the same security guarantees as the session cookie, just delivered via a custom header.
+  app.use((req, _res, next) => {
+    if (req.isAuthenticated()) return next();
+
+    const token = req.headers["x-auth-token"];
+    if (typeof token !== "string" || !token) return next();
+
+    // Token format: "connect.sid=s%3A<urlEncodedSignedId>"
+    const prefix = "connect.sid=";
+    if (!token.startsWith(prefix)) return next();
+
+    const cookieValue = decodeURIComponent(token.slice(prefix.length));
+    if (!cookieValue.startsWith("s:")) return next();
+
+    const secret = sessionSecret || "dev-secret-change-in-production";
+    const unsigned = cookieSignature.unsign(cookieValue.slice(2), secret);
+    if (!unsigned) return next();
+
+    storage.sessionStore.get(unsigned, async (err, sessionData) => {
+      if (err || !sessionData) return next();
+      const userId = (sessionData as Record<string, any>)?.passport?.user;
+      if (!userId) return next();
+      try {
+        const user = await storage.getUser(userId);
+        if (user) req.user = user;
+      } catch {
+        // ignore — just proceed unauthenticated
+      }
+      next();
+    });
+  });
+
   passport.use(
     new LocalStrategy(async (username, password, done) => {
       try {

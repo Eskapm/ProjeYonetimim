@@ -74,9 +74,14 @@ import {
   customTypes,
 } from "@workspace/db";
 import session, { type Store } from "express-session";
-import createMemoryStore from "memorystore";
+import connectPgSimple from "connect-pg-simple";
+import pg from "pg";
 
-const MemoryStore = createMemoryStore(session);
+// connect-pg-simple was built against Express 4 @types; cast to any to bypass
+// the Express 5 type-parameter mismatch — runtime behaviour is identical.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const PgSession = connectPgSimple(session as any);
+const pgPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 export interface IStorage {
   // User methods
@@ -266,9 +271,10 @@ export class DatabaseStorage implements IStorage {
   sessionStore: Store;
 
   constructor() {
-    this.sessionStore = new MemoryStore({
-      checkPeriod: 86400000, // 24 hours
-    });
+    this.sessionStore = new PgSession({
+      pool: pgPool,
+      tableName: "session",
+    }) as unknown as Store;
   }
 
   // User methods

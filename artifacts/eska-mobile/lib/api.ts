@@ -143,8 +143,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     ...(options?.headers as Record<string, string> ?? {}),
   };
 
+  // Browsers block the Cookie header as a forbidden header; native fetch strips it too.
+  // Send the signed session value via X-Auth-Token — the server middleware reads this
+  // header and authenticates the request with the same security as a cookie.
   if (inMemoryCookie) {
-    headers["Cookie"] = inMemoryCookie;
+    headers["X-Auth-Token"] = inMemoryCookie;
   }
 
   const res = await fetch(url, {

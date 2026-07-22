@@ -25,7 +25,12 @@ app.use(
     },
   }),
 );
-app.use(cors({ origin: true, credentials: true }));
+app.use(cors({
+  origin: true,
+  credentials: true,
+  allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Token"],
+  exposedHeaders: ["Set-Cookie"],
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
