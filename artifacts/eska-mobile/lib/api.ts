@@ -30,6 +30,10 @@ export function registerSessionExpiredHandler(handler: () => void): () => void {
   };
 }
 
+export function triggerSessionExpired(): void {
+  onSessionExpiredCallback?.();
+}
+
 export async function initSessionFromStorage(): Promise<void> {
   try {
     const stored = await SecureStore.getItemAsync(SESSION_KEY);

@@ -16,6 +16,7 @@ import { User } from "@/lib/types";
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
+  sessionExpired: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -25,9 +26,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const handleSessionExpired = useCallback(() => {
     setUser(null);
+    setSessionExpired(true);
   }, []);
 
   useEffect(() => {
@@ -54,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Server returns the user in the login response body.
     // _sessionCookie is stripped by api.ts and stored; no extra /user call needed.
     const me = await api.post<User>("/login", { username, password });
+    setSessionExpired(false);
     setUser(me);
   }, []);
 
@@ -67,7 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, sessionExpired, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

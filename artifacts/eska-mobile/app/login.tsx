@@ -44,7 +44,7 @@ interface UsernameStatus {
 export default function LoginScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { login } = useAuth();
+  const { login, sessionExpired } = useAuth();
 
   const [screen, setScreen] = useState<Screen>("login");
 
@@ -272,6 +272,16 @@ export default function LoginScreen() {
             İnşaat Proje Yönetim Sistemi
           </Text>
         </View>
+
+        {/* Session expired banner */}
+        {sessionExpired ? (
+          <View style={[styles.sessionBanner, { backgroundColor: "#fff3cd", borderColor: "#ffc107" }]}>
+            <Feather name="alert-triangle" size={16} color="#856404" />
+            <Text style={styles.sessionBannerText}>
+              Oturumunuz sona erdi. Lütfen tekrar giriş yapın.
+            </Text>
+          </View>
+        ) : null}
 
         {/* Tab Switcher */}
         <View style={[styles.tabBar, { backgroundColor: colors.muted, borderRadius: colors.radius }]}>
@@ -551,6 +561,21 @@ const styles = StyleSheet.create({
   switchLink: { alignItems: "center" },
   switchLinkText: { fontSize: 13, textAlign: "center" },
   footer: { textAlign: "center", fontSize: 11 },
+  sessionBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  sessionBannerText: {
+    fontSize: 13,
+    color: "#856404",
+    flex: 1,
+    lineHeight: 18,
+  },
 });
 
 const pickerStyles = StyleSheet.create({

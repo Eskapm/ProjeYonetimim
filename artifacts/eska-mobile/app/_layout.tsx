@@ -5,7 +5,7 @@ import {
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { router, Stack, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
@@ -16,10 +16,30 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ProjectProvider } from "@/context/ProjectContext";
+import { SessionExpiredError, triggerSessionExpired } from "@/lib/api";
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+function isSessionExpiredError(error: unknown): boolean {
+  return error instanceof SessionExpiredError;
+}
+
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError(error) {
+      if (isSessionExpiredError(error)) {
+        triggerSessionExpired();
+      }
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError(error) {
+      if (isSessionExpiredError(error)) {
+        triggerSessionExpired();
+      }
+    },
+  }),
+});
 
 function RootLayoutNav() {
   const { user, isLoading } = useAuth();
@@ -27,10 +47,10 @@ function RootLayoutNav() {
 
   useEffect(() => {
     if (isLoading) return;
-    const inTabsGroup = segments[0] === "(tabs)";
-    if (!user && inTabsGroup) {
+    const onLoginScreen = segments[0] === "login";
+    if (!user && !onLoginScreen) {
       router.replace("/login");
-    } else if (user && segments[0] === "login") {
+    } else if (user && onLoginScreen) {
       router.replace("/(tabs)");
     }
   }, [user, isLoading, segments]);
