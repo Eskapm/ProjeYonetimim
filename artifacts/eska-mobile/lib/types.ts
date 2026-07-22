@@ -1,11 +1,17 @@
 export interface User {
-  id: number;
+  id: string;
   username: string;
-  email: string;
-  firstName: string;
-  lastName: string;
+  email?: string | null;
+  fullName?: string | null;
+  companyName?: string | null;
+  phone?: string | null;
+  country?: string | null;
+  city?: string | null;
   role: string;
+  subscriptionPlan?: string | null;
+  subscriptionEndDate?: string | null;
   organizationId?: string;
+  createdAt?: string;
 }
 
 export interface Project {
@@ -62,10 +68,12 @@ export interface Subcontractor {
 export interface Transaction {
   id: string;
   projectId?: string;
-  projectName?: string;
+  projectName?: string | null;
+  customerName?: string | null;
+  subcontractorName?: string | null;
   type: "Gelir" | "Gider";
   amount: string;
-  description?: string;
+  description?: string | null;
   date: string;
   categoryId?: string;
   categoryName?: string;
@@ -73,8 +81,8 @@ export interface Transaction {
   paymentMethod?: string;
   kdvRate?: number;
   kdvAmount?: string;
-  customerId?: string;
-  subcontractorId?: string;
+  customerId?: string | null;
+  subcontractorId?: string | null;
   // Gelir alanları
   incomeKind?: string;
   linkedProgressPaymentId?: string | null;

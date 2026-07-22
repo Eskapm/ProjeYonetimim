@@ -109,7 +109,7 @@ export default function DocumentsScreen() {
                     </View>
                   )}
                   {item.description && <Text style={[styles.desc, { color: colors.mutedForeground }]} numberOfLines={1}>{item.description}</Text>}
-                  {item.projectName && <Text style={[styles.project, { color: colors.mutedForeground }]}>{item.projectName}</Text>}
+                  {(projects?.find(p => p.id === item.projectId)?.name ?? item.projectName) && <Text style={[styles.project, { color: colors.mutedForeground }]}>{projects?.find(p => p.id === item.projectId)?.name ?? item.projectName}</Text>}
                 </View>
                 <View style={styles.actions}>
                   {item.fileUrl && (

@@ -223,7 +223,7 @@ export default function HomeScreen() {
               Hoş geldiniz,
             </Text>
             <Text style={[styles.userName, { color: colors.foreground }]}>
-              {user?.firstName ?? user?.username ?? "Kullanıcı"}
+              {user?.fullName ?? user?.username ?? "Kullanıcı"}
             </Text>
           </View>
           <TouchableOpacity

@@ -141,7 +141,7 @@ export default function PaymentPlansScreen() {
               </View>
               <View style={styles.metaRow}>
                 {item.plannedDate && <View style={styles.metaItem}><Feather name="calendar" size={12} color={isOverdue ? colors.destructive : colors.mutedForeground} /><Text style={[styles.metaText, { color: isOverdue ? colors.destructive : colors.mutedForeground }]}>{item.plannedDate}</Text></View>}
-                {item.projectName && <View style={styles.metaItem}><Feather name="briefcase" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.projectName}</Text></View>}
+                {(projects?.find(p => p.id === item.projectId)?.name ?? item.projectName) && <View style={styles.metaItem}><Feather name="briefcase" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{projects?.find(p => p.id === item.projectId)?.name ?? item.projectName}</Text></View>}
               </View>
             </Card>
           );

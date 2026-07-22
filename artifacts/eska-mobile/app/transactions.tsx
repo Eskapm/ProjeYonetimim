@@ -270,7 +270,7 @@ export default function TransactionsScreen() {
                 </View>
                 <View style={styles.info}>
                   <Text style={[styles.desc, { color: colors.foreground }]} numberOfLines={1}>{item.description ?? "(Açıklama yok)"}</Text>
-                  <Text style={[styles.meta, { color: colors.mutedForeground }]}>{item.date}{item.projectName ? ` · ${item.projectName}` : ""}</Text>
+                  <Text style={[styles.meta, { color: colors.mutedForeground }]}>{item.date}{(ctxProjects?.find(p => p.id === item.projectId)?.name ?? item.projectName) ? ` · ${ctxProjects?.find(p => p.id === item.projectId)?.name ?? item.projectName}` : ""}</Text>
                 </View>
                 <View style={styles.right}>
                   <Text style={[styles.amount, { color: item.type === "Gelir" ? colors.success : colors.destructive }]}>

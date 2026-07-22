@@ -449,22 +449,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const user = req.user as any;
       const projectIdFilter = req.query.projectId as string | undefined;
-      let transactions = await storage.getTransactions();
+      let txList = await storage.getTransactions();
       
       // Demo kullanıcılar sadece kendi projelerine ait işlemleri görebilir
       if (user.role === "demo") {
         const userProjects = await storage.getProjectsByUserId(user.id);
         const userProjectIds = userProjects.map(p => p.id);
-        transactions = transactions.filter(t => 
+        txList = txList.filter(t => 
           t.projectId && userProjectIds.includes(t.projectId)
         );
       }
 
       if (projectIdFilter) {
-        transactions = transactions.filter(t => String(t.projectId) === String(projectIdFilter));
+        txList = txList.filter(t => String(t.projectId) === String(projectIdFilter));
       }
-      
-      res.json(transactions);
+
+      // Enrich with joined names (project, customer, subcontractor)
+      const [allProjects, allCustomers, allSubcontractors] = await Promise.all([
+        storage.getProjects(),
+        storage.getCustomers(),
+        storage.getSubcontractors(),
+      ]);
+      const projectMap = new Map(allProjects.map(p => [p.id, p.name]));
+      const customerMap = new Map(allCustomers.map(c => [c.id, c.companyName ?? c.name]));
+      const subcontractorMap = new Map(allSubcontractors.map(s => [s.id, s.name]));
+
+      const enriched = txList.map(t => ({
+        ...t,
+        projectName: t.projectId ? (projectMap.get(t.projectId) ?? null) : null,
+        customerName: t.customerId ? (customerMap.get(t.customerId) ?? null) : null,
+        subcontractorName: t.subcontractorId ? (subcontractorMap.get(t.subcontractorId) ?? null) : null,
+      }));
+
+      res.json(enriched);
     } catch (error) {
       res.status(500).send("İşlemler yüklenirken hata oluştu");
     }

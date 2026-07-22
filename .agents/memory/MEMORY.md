@@ -1,1 +1,3 @@
-- [API server password hashing](api-server-password-hashing.md) — uses scrypt (Node crypto), NOT bcrypt; format is `hex.salt`; pgcrypto or bcrypt hashes will cause 500 on compare
+- [Scrypt password format](scrypt-auth.md) — API server uses Node crypto scrypt (hex.salt), NOT bcrypt; pgcrypto is incompatible
+- [Transaction API enrichment](transaction-enrichment.md) — /api/transactions returns projectName/customerName/subcontractorName server-side; both web and mobile depend on this
+- [Mobile session auth](mobile-session-auth.md) — X-Auth-Token header used as session cookie on mobile; connect.sid stored in SecureStore/AsyncStorage via _sessionCookie in login response body

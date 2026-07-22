@@ -58,14 +58,12 @@ export default function MoreHub() {
       >
         <View style={styles.userAvatar}>
           <Text style={styles.userAvatarText}>
-            {(user?.firstName?.[0] ?? user?.username?.[0] ?? "E").toUpperCase()}
+            {(user?.fullName?.[0] ?? user?.username?.[0] ?? "E").toUpperCase()}
           </Text>
         </View>
         <View style={styles.userInfo}>
           <Text style={styles.userName}>
-            {user?.firstName
-              ? `${user.firstName} ${user?.lastName ?? ""}`
-              : user?.username ?? "Kullanıcı"}
+            {user?.fullName ?? user?.username ?? "Kullanıcı"}
           </Text>
           <Text style={styles.userRole}>{user?.email ?? ""}</Text>
         </View>

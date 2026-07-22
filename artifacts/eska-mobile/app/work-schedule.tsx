@@ -116,8 +116,8 @@ export default function WorkScheduleScreen() {
               {item.dueDate && (
                 <View style={styles.metaItem}><Feather name="calendar" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.dueDate}</Text></View>
               )}
-              {item.projectName && (
-                <View style={styles.metaItem}><Feather name="briefcase" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{item.projectName}</Text></View>
+              {(projects?.find(p => p.id === item.projectId)?.name ?? item.projectName) && (
+                <View style={styles.metaItem}><Feather name="briefcase" size={12} color={colors.mutedForeground} /><Text style={[styles.metaText, { color: colors.mutedForeground }]}>{projects?.find(p => p.id === item.projectId)?.name ?? item.projectName}</Text></View>
               )}
             </View>
             {item.progress != null && item.progress > 0 && (
