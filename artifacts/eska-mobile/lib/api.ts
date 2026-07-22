@@ -167,6 +167,14 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   }
 
   if (res.status === 401) {
+    // The /login endpoint returns 401 for wrong credentials, not session expiry.
+    // Don't clear the session or fire the expiry callback for login failures.
+    if (path === "/login") {
+      const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+      throw new Error(
+        typeof body.message === "string" ? body.message : "Kullanıcı adı veya şifre hatalı."
+      );
+    }
     await clearSession();
     onSessionExpiredCallback?.();
     throw new SessionExpiredError();

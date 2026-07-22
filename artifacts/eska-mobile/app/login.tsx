@@ -41,6 +41,115 @@ interface UsernameStatus {
   message: string;
 }
 
+// ---------------------------------------------------------------------------
+// InputField and SelectField are top-level components (NOT nested inside
+// LoginScreen). Defining them inside a component creates a new function
+// reference on every render, which makes React unmount+remount the TextInput,
+// dismissing the keyboard after every character typed.
+// ---------------------------------------------------------------------------
+
+interface InputFieldProps {
+  label: string;
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder?: string;
+  secureTextEntry?: boolean;
+  keyboardType?: any;
+  autoCapitalize?: any;
+  rightIcon?: string;
+  onRightIconPress?: () => void;
+  required?: boolean;
+  hint?: string;
+  hintColor?: string;
+  hintIcon?: string;
+}
+
+const InputField = React.memo(function InputField({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  secureTextEntry,
+  keyboardType,
+  autoCapitalize,
+  rightIcon,
+  onRightIconPress,
+  required,
+  hint,
+  hintColor,
+  hintIcon,
+}: InputFieldProps) {
+  const colors = useColors();
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.label, { color: colors.mutedForeground }]}>
+        {label}
+        {required && <Text style={{ color: colors.destructive }}> *</Text>}
+      </Text>
+      <View style={[styles.inputWrapper, { backgroundColor: colors.background, borderColor: colors.border, borderRadius: colors.radius - 2 }]}>
+        <TextInput
+          style={[styles.input, { color: colors.foreground }]}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={colors.mutedForeground}
+          secureTextEntry={secureTextEntry}
+          keyboardType={keyboardType ?? "default"}
+          autoCapitalize={autoCapitalize ?? "sentences"}
+          autoCorrect={false}
+        />
+        {rightIcon && (
+          <TouchableOpacity onPress={onRightIconPress} style={styles.inputRight}>
+            <Feather name={rightIcon as any} size={18} color={colors.mutedForeground} />
+          </TouchableOpacity>
+        )}
+      </View>
+      {hint && (
+        <View style={styles.hintRow}>
+          {hintIcon && <Feather name={hintIcon as any} size={12} color={hintColor ?? colors.mutedForeground} />}
+          <Text style={[styles.hint, { color: hintColor ?? colors.mutedForeground }]}>{hint}</Text>
+        </View>
+      )}
+    </View>
+  );
+});
+
+interface SelectFieldProps {
+  label: string;
+  value: string;
+  placeholder: string;
+  onPress: () => void;
+  required?: boolean;
+}
+
+const SelectField = React.memo(function SelectField({
+  label,
+  value,
+  placeholder,
+  onPress,
+  required,
+}: SelectFieldProps) {
+  const colors = useColors();
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.label, { color: colors.mutedForeground }]}>
+        {label}
+        {required && <Text style={{ color: colors.destructive }}> *</Text>}
+      </Text>
+      <TouchableOpacity
+        style={[styles.selectTrigger, { backgroundColor: colors.background, borderColor: colors.border, borderRadius: colors.radius - 2 }]}
+        onPress={onPress}
+        activeOpacity={0.7}
+      >
+        <Text style={[styles.selectText, { color: value ? colors.foreground : colors.mutedForeground }]}>
+          {value || placeholder}
+        </Text>
+        <Feather name="chevron-down" size={16} color={colors.mutedForeground} />
+      </TouchableOpacity>
+    </View>
+  );
+});
+
 export default function LoginScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -148,98 +257,6 @@ export default function LoginScreen() {
       setRegLoading(false);
     }
   };
-
-  const InputField = ({
-    label,
-    value,
-    onChangeText,
-    placeholder,
-    secureTextEntry,
-    keyboardType,
-    autoCapitalize,
-    rightIcon,
-    onRightIconPress,
-    required,
-    hint,
-    hintColor,
-    hintIcon,
-  }: {
-    label: string;
-    value: string;
-    onChangeText: (v: string) => void;
-    placeholder?: string;
-    secureTextEntry?: boolean;
-    keyboardType?: any;
-    autoCapitalize?: any;
-    rightIcon?: string;
-    onRightIconPress?: () => void;
-    required?: boolean;
-    hint?: string;
-    hintColor?: string;
-    hintIcon?: string;
-  }) => (
-    <View style={styles.field}>
-      <Text style={[styles.label, { color: colors.mutedForeground }]}>
-        {label}
-        {required && <Text style={{ color: colors.destructive }}> *</Text>}
-      </Text>
-      <View style={[styles.inputWrapper, { backgroundColor: colors.background, borderColor: colors.border, borderRadius: colors.radius - 2 }]}>
-        <TextInput
-          style={[styles.input, { color: colors.foreground }]}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.mutedForeground}
-          secureTextEntry={secureTextEntry}
-          keyboardType={keyboardType ?? "default"}
-          autoCapitalize={autoCapitalize ?? "sentences"}
-          autoCorrect={false}
-        />
-        {rightIcon && (
-          <TouchableOpacity onPress={onRightIconPress} style={styles.inputRight}>
-            <Feather name={rightIcon as any} size={18} color={colors.mutedForeground} />
-          </TouchableOpacity>
-        )}
-      </View>
-      {hint && (
-        <View style={styles.hintRow}>
-          {hintIcon && <Feather name={hintIcon as any} size={12} color={hintColor ?? colors.mutedForeground} />}
-          <Text style={[styles.hint, { color: hintColor ?? colors.mutedForeground }]}>{hint}</Text>
-        </View>
-      )}
-    </View>
-  );
-
-  const SelectField = ({
-    label,
-    value,
-    placeholder,
-    onPress,
-    required,
-  }: {
-    label: string;
-    value: string;
-    placeholder: string;
-    onPress: () => void;
-    required?: boolean;
-  }) => (
-    <View style={styles.field}>
-      <Text style={[styles.label, { color: colors.mutedForeground }]}>
-        {label}
-        {required && <Text style={{ color: colors.destructive }}> *</Text>}
-      </Text>
-      <TouchableOpacity
-        style={[styles.selectTrigger, { backgroundColor: colors.background, borderColor: colors.border, borderRadius: colors.radius - 2 }]}
-        onPress={onPress}
-        activeOpacity={0.7}
-      >
-        <Text style={[styles.selectText, { color: value ? colors.foreground : colors.mutedForeground }]}>
-          {value || placeholder}
-        </Text>
-        <Feather name="chevron-down" size={16} color={colors.mutedForeground} />
-      </TouchableOpacity>
-    </View>
-  );
 
   const getUsernameHint = () => {
     if (usernameStatus.checking) return { hint: "Kontrol ediliyor...", hintColor: colors.mutedForeground, hintIcon: "loader" };
