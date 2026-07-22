@@ -48,9 +48,14 @@ export default function ProjectDetailScreen() {
     }
   }, [id]);
 
-  const { data: project, isLoading } = useQuery({
+  const { data: project, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["project", id],
     queryFn: () => api.get<Project>(`/projects/${id}`),
+    retry: (failureCount, err) => {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("404") || msg.toLowerCase().includes("bulunamadı")) return false;
+      return failureCount < 2;
+    },
   });
   const { data: budgetItems } = useQuery({
     queryKey: ["budget-items", id],
@@ -84,7 +89,54 @@ export default function ProjectDetailScreen() {
     }
   }, [project?.name]);
 
-  if (isLoading || !project) return <LoadingScreen />;
+  if (isLoading) return <LoadingScreen />;
+
+  const isNotFound =
+    isError &&
+    (error instanceof Error
+      ? error.message.includes("404") || error.message.toLowerCase().includes("bulunamadı")
+      : false);
+
+  if (isError && !isNotFound) {
+    return (
+      <View style={[notFoundStyles.container, { backgroundColor: colors.background }]}>
+        <Feather name="wifi-off" size={48} color={colors.mutedForeground} />
+        <Text style={[notFoundStyles.title, { color: colors.foreground }]}>Bağlantı Hatası</Text>
+        <Text style={[notFoundStyles.subtitle, { color: colors.mutedForeground }]}>
+          {error instanceof Error ? error.message : "Proje yüklenemedi."}
+        </Text>
+        <TouchableOpacity
+          style={[notFoundStyles.btn, { backgroundColor: colors.primary }]}
+          onPress={() => refetch()}
+        >
+          <Feather name="refresh-cw" size={16} color="#fff" />
+          <Text style={notFoundStyles.btnText}>Tekrar Dene</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Text style={[notFoundStyles.link, { color: colors.mutedForeground }]}>Geri Dön</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (!project) {
+    return (
+      <View style={[notFoundStyles.container, { backgroundColor: colors.background }]}>
+        <Feather name="folder" size={48} color={colors.mutedForeground} />
+        <Text style={[notFoundStyles.title, { color: colors.foreground }]}>Proje Bulunamadı</Text>
+        <Text style={[notFoundStyles.subtitle, { color: colors.mutedForeground }]}>
+          Bu proje silinmiş veya erişim izniniz yok.
+        </Text>
+        <TouchableOpacity
+          style={[notFoundStyles.btn, { backgroundColor: colors.primary }]}
+          onPress={() => router.back()}
+        >
+          <Feather name="arrow-left" size={16} color="#fff" />
+          <Text style={notFoundStyles.btnText}>Geri Dön</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   const projectTransactions = transactions ?? [];
   const projectTasks = (tasks ?? []).filter((t) => String(t.projectId) === String(id));
@@ -384,6 +436,15 @@ export default function ProjectDetailScreen() {
     </View>
   );
 }
+
+const notFoundStyles = StyleSheet.create({
+  container: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 32 },
+  title: { fontSize: 20, fontWeight: "700", textAlign: "center" },
+  subtitle: { fontSize: 14, textAlign: "center", lineHeight: 20 },
+  btn: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12, paddingHorizontal: 24, borderRadius: 10, marginTop: 8 },
+  btnText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  link: { fontSize: 14, marginTop: 4 },
+});
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
