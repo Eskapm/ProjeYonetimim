@@ -77,7 +77,7 @@ export default function FinanceHub() {
         icon="repeat"
         label="İşlemler"
         subtitle="Gelir ve gider kayıtları"
-        route="/transactions"
+        route="/transaction-list"
         color={colors.primary}
       />
       <HubMenuItem

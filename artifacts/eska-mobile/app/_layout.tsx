@@ -72,7 +72,7 @@ function RootLayoutNav() {
       <Stack.Screen name="login" options={{ headerShown: false }} />
 
       {/* Finance module screens */}
-      <Stack.Screen name="transactions" options={{ title: "İşlemler" }} />
+      <Stack.Screen name="transaction-list" options={{ title: "İşlemler" }} />
       <Stack.Screen name="invoices" options={{ title: "Faturalar" }} />
       <Stack.Screen name="budget" options={{ title: "Bütçe" }} />
       <Stack.Screen name="contracts" options={{ title: "Sözleşmeler" }} />

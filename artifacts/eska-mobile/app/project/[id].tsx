@@ -234,7 +234,7 @@ export default function ProjectDetailScreen() {
             {recentTransactions.length === 0 ? (
               <View style={[styles.emptyTxBox, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: colors.radius }]}>
                 <Text style={[styles.emptyTxText, { color: colors.mutedForeground }]}>Henüz işlem yok</Text>
-                <TouchableOpacity onPress={() => router.push(`/transactions?projectId=${id}&openForm=1` as any)}>
+                <TouchableOpacity onPress={() => router.push(`/transaction-list?projectId=${id}&openForm=1` as any)}>
                   <Text style={[styles.emptyTxLink, { color: colors.primary }]}>İşlem ekle →</Text>
                 </TouchableOpacity>
               </View>
@@ -382,7 +382,7 @@ export default function ProjectDetailScreen() {
             </View>
             <TouchableOpacity
               style={[styles.addRowBtn, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "40", borderRadius: colors.radius }]}
-              onPress={() => router.push(`/transactions?projectId=${id}&openForm=1` as any)}
+              onPress={() => router.push(`/transaction-list?projectId=${id}&openForm=1` as any)}
             >
               <Feather name="plus" size={16} color={colors.primary} />
               <Text style={[styles.addRowText, { color: colors.primary }]}>İşlem Ekle</Text>
