@@ -801,9 +801,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
 
-      // Subscriber: sadece kendi organizasyonuna ait projelerin işlemlerine erişebilir
+      // Organizasyon kapsamı: kendi organizasyonuna ait projelerin işlemlerine erişebilir
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
 
@@ -949,7 +949,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
       const success = await storage.deleteSiteDiaryEntry(req.params.id as string, scopeProjectIds);
@@ -1090,7 +1090,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
 
@@ -1283,7 +1283,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scope: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scope = await storage.getInvoiceScopeForOrganization(organizationId);
       }
       const success = await storage.deleteInvoice(req.params.id as string, scope);
@@ -1657,7 +1657,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
       // Hakediş silinmeden önce bağlı transaction'ları al
@@ -1887,7 +1887,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
       const success = await storage.deleteBudgetItem(req.params.id as string, scopeProjectIds);
