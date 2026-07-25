@@ -146,10 +146,22 @@ async function attachOrganizationScope(req: Request, res: Response, next: NextFu
   }
   const user = req.user as any;
   try {
-    // Admin (sistem yöneticisi) tüm organizasyonların verisini görebilmeli, kısıtlama uygulanmaz
-    (req as any).organizationId = user.role === "admin"
-      ? null
-      : await storage.getOrCreateOrganizationIdForUser(user);
+    if (user.role === "admin") {
+      const supportMode = (req.session as any).supportMode;
+      if (supportMode?.active) {
+        // Destek modu açık: kısıtsız erişim + her istek loglanır
+        console.log(
+          `[DESTEK MODU] kullanıcı=${user.username} yöntem=${req.method} yol=${req.path} ` +
+          `zaman=${new Date().toISOString()} ip=${req.ip}`
+        );
+        (req as any).organizationId = null;
+      } else {
+        // Varsayılan: admin kendi organizasyonunun verisini görür
+        (req as any).organizationId = await storage.getOrCreateOrganizationIdForUser(user);
+      }
+    } else {
+      (req as any).organizationId = await storage.getOrCreateOrganizationIdForUser(user);
+    }
     next();
   } catch (err) {
     console.error("Organizasyon çözümleme hatası:", err);
@@ -228,6 +240,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Serve uploaded files statically
   app.use("/uploads", express.static(uploadDir));
+
+  // ─── Destek Modu (Support Mode) ───────────────────────────────────────────
+  // Admin varsayılan olarak kendi org'una kısıtlıdır.
+  // Destek modunu açarak tüm organizasyonların verilerine erişebilir; her istek loglanır.
+
+  app.get("/api/admin/support-mode", requireAdmin, (req, res) => {
+    const sm = (req.session as any).supportMode;
+    res.json({
+      active: sm?.active ?? false,
+      activatedAt: sm?.activatedAt ?? null,
+    });
+  });
+
+  app.post("/api/admin/support-mode", requireAdmin, (req, res) => {
+    const { active } = req.body as { active: boolean };
+    const user = req.user as any;
+    const ts = new Date().toISOString();
+
+    if (active) {
+      (req.session as any).supportMode = { active: true, activatedAt: ts };
+      console.log(`[DESTEK MODU AÇILDI] kullanıcı=${user.username} zaman=${ts} ip=${req.ip}`);
+    } else {
+      (req.session as any).supportMode = { active: false };
+      console.log(`[DESTEK MODU KAPATILDI] kullanıcı=${user.username} zaman=${ts} ip=${req.ip}`);
+    }
+
+    req.session.save(() => res.json({ active: active ?? false }));
+  });
+  // ──────────────────────────────────────────────────────────────────────────
 
   // File upload endpoint
   app.post("/api/upload", requireAuth, upload.single("file"), (req, res) => {

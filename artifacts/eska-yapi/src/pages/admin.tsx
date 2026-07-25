@@ -24,6 +24,7 @@ import {
   UserPlus, 
   Crown,
   Eye,
+  EyeOff,
   Trash2,
   Calendar,
   Mail,
@@ -35,7 +36,9 @@ import {
   Loader2,
   Star,
   Zap,
-  Building2
+  Building2,
+  AlertTriangle,
+  ShieldOff
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminNotification, PublicUser, SubscriptionRequest } from "@shared/schema";
@@ -97,6 +100,34 @@ export default function AdminPanel() {
       return newMap;
     });
   };
+
+  // Destek modu durumu
+  const { data: supportMode = { active: false, activatedAt: null } } = useQuery<{
+    active: boolean;
+    activatedAt: string | null;
+  }>({
+    queryKey: ["/api/admin/support-mode"],
+    refetchInterval: 30000,
+  });
+
+  const supportModeMutation = useMutation({
+    mutationFn: async (active: boolean) => {
+      const res = await apiRequest("POST", "/api/admin/support-mode", { active });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(["/api/admin/support-mode"], data);
+      // Destek modu kapanınca tüm veri cache'ini temizle — kısıtlı görünüme dön
+      if (!data.active) queryClient.invalidateQueries();
+      toast({
+        title: data.active ? "Destek modu açıldı" : "Destek modu kapatıldı",
+        description: data.active
+          ? "Tüm şirket verilerine erişim açık. Her istek loglanıyor."
+          : "Erişim kendi şirketinizle sınırlandırıldı.",
+        variant: data.active ? "destructive" : "default",
+      });
+    },
+  });
 
   const { data: notifications = [], isLoading: loadingNotifications } = useQuery<AdminNotification[]>({
     queryKey: ["/api/admin/notifications"],
@@ -259,12 +290,50 @@ export default function AdminPanel() {
 
   return (
     <div className="space-y-6">
+      {/* Destek Modu Uyarı Bandı */}
+      {supportMode.active && (
+        <div className="flex items-center gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-destructive">
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div className="flex-1 text-sm font-medium">
+            Destek modu aktif — tüm şirket verilerine erişim açık, her istek sunucu loguna yazılıyor.
+            {supportMode.activatedAt && (
+              <span className="ml-2 font-normal opacity-75">
+                Açıldı: {new Date(supportMode.activatedAt).toLocaleString("tr-TR")}
+              </span>
+            )}
+          </div>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => supportModeMutation.mutate(false)}
+            disabled={supportModeMutation.isPending}
+            className="shrink-0"
+          >
+            <ShieldOff className="mr-1.5 h-4 w-4" />
+            Kapat
+          </Button>
+        </div>
+      )}
+
       <div className="flex items-center gap-3">
         <Shield className="h-8 w-8 text-primary" />
-        <div>
+        <div className="flex-1">
           <h1 className="text-3xl font-bold tracking-tight">Yönetim Paneli</h1>
           <p className="text-muted-foreground">Kullanıcıları ve bildirimleri yönetin</p>
         </div>
+        {/* Destek Modu Toggle */}
+        {!supportMode.active && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => supportModeMutation.mutate(true)}
+            disabled={supportModeMutation.isPending}
+            className="gap-2 border-amber-400 text-amber-700 hover:bg-amber-50"
+          >
+            <Eye className="h-4 w-4" />
+            Destek Modu
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
