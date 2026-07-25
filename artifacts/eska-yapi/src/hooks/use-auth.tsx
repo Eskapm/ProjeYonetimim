@@ -38,8 +38,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return await res.json();
     },
     onSuccess: (user: PublicUser) => {
+      // Önceki oturumun tüm cache'ini temizle, ardından yeni kullanıcıyı yaz
+      queryClient.clear();
       queryClient.setQueryData(["/api/user"], user);
-      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
       toast({
         title: "Giriş başarılı",
         description: `Hoş geldiniz, ${user.username}!`,
@@ -81,7 +82,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await apiRequest("POST", "/api/logout");
     },
     onSuccess: () => {
-      queryClient.setQueryData(["/api/user"], null);
+      // Tüm cache'i temizle — başka kullanıcı girişinde eski veri görünmesin
+      queryClient.clear();
       toast({
         title: "Çıkış yapıldı",
         description: "Başarıyla çıkış yaptınız",
