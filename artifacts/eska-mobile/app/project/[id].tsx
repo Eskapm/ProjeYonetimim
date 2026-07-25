@@ -1,10 +1,12 @@
 import { Feather } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import React, { useEffect, useRef } from "react";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
+import { FieldInput, FieldSelect } from "@/components/FieldInput";
+import { FormSheet } from "@/components/FormSheet";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useProjectContext } from "@/context/ProjectContext";
@@ -39,6 +41,37 @@ export default function ProjectDetailScreen() {
   const { setActiveProjectId } = useProjectContext();
   const [tab, setTab] = React.useState<DetailTab>("Özet");
   const didSetActive = useRef(false);
+  const qc = useQueryClient();
+  const [showEdit, setShowEdit] = useState(false);
+  const [editForm, setEditForm] = useState<Partial<Project>>({});
+
+  const STATUS_OPTIONS = [
+    { label: "Planlama", value: "Planlama" },
+    { label: "Devam Ediyor", value: "Devam Ediyor" },
+    { label: "Tamamlandı", value: "Tamamlandı" },
+    { label: "Askıda", value: "Askıda" },
+  ];
+  const CONTRACT_TYPE_OPTIONS = [
+    { label: "Götürü Bedel", value: "Götürü Bedel" },
+    { label: "Birim Fiyat", value: "Birim Fiyat" },
+    { label: "Maliyet + Kâr", value: "Maliyet + Kâr" },
+    { label: "Diğer", value: "Diğer" },
+  ];
+
+  const updateMutation = useMutation({
+    mutationFn: (body: Partial<Project>) => api.patch(`/projects/${id}`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["project", id] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      setShowEdit(false);
+    },
+    onError: (e: any) => Alert.alert("Hata", e?.message ?? "Güncelleme başarısız."),
+  });
+
+  const openEdit = () => {
+    if (project) setEditForm({ ...project });
+    setShowEdit(true);
+  };
 
   // Set this project as active when entering detail
   useEffect(() => {
@@ -154,7 +187,7 @@ export default function ProjectDetailScreen() {
   const TABS: DetailTab[] = ["Özet", "Bütçe", "Görevler", "İşlemler", "Şantiye"];
 
   const quickActions: QuickAction[] = [
-    { icon: "repeat", label: "İşlem Ekle", route: `/transactions?projectId=${id}&openForm=1`, color: colors.primary },
+    { icon: "repeat", label: "İşlem Ekle", route: `/transaction-list?projectId=${id}&openForm=1`, color: colors.primary },
     { icon: "file", label: "Sözleşme Ekle", route: `/contracts?projectId=${id}&openForm=1`, color: "#0891b2" },
     { icon: "bar-chart-2", label: "Bütçe Ekle", route: `/budget?projectId=${id}&openForm=1`, color: "#d4820a" },
     { icon: "trending-up", label: "Hakediş Ekle", route: `/hakedis?projectId=${id}&openForm=1`, color: "#dc2626" },
@@ -173,6 +206,9 @@ export default function ProjectDetailScreen() {
             <Text style={styles.projectName}>{project.name}</Text>
             <Text style={styles.projectStatus}>{project.status}</Text>
           </View>
+          <TouchableOpacity onPress={openEdit} style={styles.editBtn}>
+            <Feather name="edit-2" size={16} color="rgba(255,255,255,0.9)" />
+          </TouchableOpacity>
         </View>
         {project.location && (
           <View style={styles.headerMeta}>
@@ -433,6 +469,90 @@ export default function ProjectDetailScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Proje Düzenleme Formu */}
+      <FormSheet
+        visible={showEdit}
+        title="Projeyi Düzenle"
+        onClose={() => setShowEdit(false)}
+        onSave={() => updateMutation.mutate(editForm)}
+        saving={updateMutation.isPending}
+      >
+        <FieldInput
+          label="Proje Adı"
+          required
+          value={editForm.name ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, name: v }))}
+          placeholder="Proje adını girin"
+        />
+        <FieldSelect
+          label="Durum"
+          value={editForm.status ?? ""}
+          options={STATUS_OPTIONS}
+          onSelect={(v) => setEditForm((f) => ({ ...f, status: v }))}
+        />
+        <FieldInput
+          label="Konum"
+          value={editForm.location ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, location: v }))}
+          placeholder="Proje konumu"
+        />
+        <FieldInput
+          label="Başlangıç Tarihi"
+          value={editForm.startDate ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, startDate: v }))}
+          placeholder="YYYY-AA-GG"
+          keyboardType="numeric"
+        />
+        <FieldInput
+          label="Bitiş Tarihi"
+          value={editForm.endDate ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, endDate: v }))}
+          placeholder="YYYY-AA-GG"
+          keyboardType="numeric"
+        />
+        <FieldSelect
+          label="Sözleşme Türü"
+          value={editForm.contractType ?? ""}
+          options={CONTRACT_TYPE_OPTIONS}
+          onSelect={(v) => setEditForm((f) => ({ ...f, contractType: v }))}
+        />
+        <FieldInput
+          label="Sözleşme Tutarı (₺)"
+          value={editForm.contractAmount ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, contractAmount: v }))}
+          placeholder="0"
+          keyboardType="numeric"
+        />
+        <FieldInput
+          label="Alan (m²)"
+          value={editForm.area ? String(editForm.area) : ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, area: v }))}
+          placeholder="0"
+          keyboardType="numeric"
+        />
+        <FieldInput
+          label="Kâr Marjı (%)"
+          value={editForm.profitMargin ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, profitMargin: v }))}
+          placeholder="0"
+          keyboardType="numeric"
+        />
+        <FieldInput
+          label="Açıklama"
+          value={editForm.description ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, description: v }))}
+          placeholder="Proje açıklaması..."
+          multiline
+        />
+        <FieldInput
+          label="Notlar"
+          value={editForm.notes ?? ""}
+          onChangeText={(v) => setEditForm((f) => ({ ...f, notes: v }))}
+          placeholder="İç notlar..."
+          multiline
+        />
+      </FormSheet>
     </View>
   );
 }
@@ -451,6 +571,7 @@ const styles = StyleSheet.create({
   projectHeader: { padding: 20, paddingTop: 16 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 },
   headerInfo: { flex: 1 },
+  editBtn: { padding: 8, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.15)" },
   projectName: { fontSize: 20, fontWeight: "700", color: "#fff" },
   projectStatus: { fontSize: 13, color: "rgba(255,255,255,0.8)", marginTop: 4 },
   headerMeta: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 },
