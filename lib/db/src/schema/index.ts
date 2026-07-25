@@ -99,6 +99,7 @@ export const projects = pgTable("projects", {
   advancePayment: decimal("advance_payment", { precision: 15, scale: 2 }).default("0"),
   advanceDeductionRate: decimal("advance_deduction_rate", { precision: 5, scale: 2 }).default("0"),
   createdBy: varchar("created_by"), // Projeyi oluşturan kullanıcı ID'si
+  organizationId: varchar("organization_id"), // Verinin ait olduğu organizasyon (izolasyon için)
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -106,6 +107,7 @@ export const insertProjectSchema = createInsertSchema(projects).omit({
   id: true,
   createdAt: true,
   createdBy: true,
+  organizationId: true,
 });
 
 export type InsertProject = z.infer<typeof insertProjectSchema>;
@@ -129,12 +131,14 @@ export const customers = pgTable("customers", {
   email: text("email"),
   address: text("address"),
   contacts: jsonb("contacts").$type<ContactPerson[]>().default([]),
+  organizationId: varchar("organization_id"), // Verinin ait olduğu organizasyon (izolasyon için)
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 const baseInsertCustomerSchema = createInsertSchema(customers).omit({
   id: true,
   createdAt: true,
+  organizationId: true,
 });
 
 export const insertCustomerBaseSchema = baseInsertCustomerSchema.extend({
@@ -170,12 +174,14 @@ export const subcontractors = pgTable("subcontractors", {
   address: text("address"),
   specialty: text("specialty"),
   contacts: jsonb("contacts").$type<ContactPerson[]>().default([]),
+  organizationId: varchar("organization_id"), // Verinin ait olduğu organizasyon (izolasyon için)
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 const baseInsertSubcontractorSchema = createInsertSchema(subcontractors).omit({
   id: true,
   createdAt: true,
+  organizationId: true,
 });
 
 export const insertSubcontractorSchema = baseInsertSubcontractorSchema.extend({
@@ -943,12 +949,14 @@ export const customTypes = pgTable("custom_types", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   category: text("category").notNull(),
   value: text("value").notNull(),
+  organizationId: varchar("organization_id"), // Verinin ait olduğu organizasyon (izolasyon için)
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const insertCustomTypeSchema = createInsertSchema(customTypes).omit({
   id: true,
   createdAt: true,
+  organizationId: true,
 });
 
 export type InsertCustomType = z.infer<typeof insertCustomTypeSchema>;

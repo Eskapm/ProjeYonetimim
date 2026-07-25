@@ -1,4 +1,4 @@
-import { eq, and, sum, ne } from "drizzle-orm";
+import { eq, and, or, sum, ne, inArray, isNull } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   type User,
@@ -108,34 +108,34 @@ export interface IStorage {
   deleteAdminNotification(id: string): Promise<boolean>;
 
   // Project methods
-  getProjects(): Promise<Project[]>;
-  getProject(id: string): Promise<Project | undefined>;
+  getProjects(organizationId?: string | null): Promise<Project[]>;
+  getProject(id: string, organizationId?: string | null): Promise<Project | undefined>;
   getProjectsByUserId(userId: string): Promise<Project[]>;
-  createProject(project: InsertProject & { createdBy?: string }): Promise<Project>;
-  updateProject(id: string, project: Partial<InsertProject>): Promise<Project | undefined>;
-  deleteProject(id: string): Promise<boolean>;
+  createProject(project: InsertProject & { createdBy?: string; organizationId?: string | null }): Promise<Project>;
+  updateProject(id: string, project: Partial<InsertProject>, organizationId?: string | null): Promise<Project | undefined>;
+  deleteProject(id: string, organizationId?: string | null): Promise<boolean>;
 
   // Customer methods
-  getCustomers(): Promise<Customer[]>;
-  getCustomer(id: string): Promise<Customer | undefined>;
-  createCustomer(customer: InsertCustomer): Promise<Customer>;
-  updateCustomer(id: string, customer: Partial<InsertCustomer>): Promise<Customer | undefined>;
-  deleteCustomer(id: string): Promise<boolean>;
+  getCustomers(organizationId?: string | null): Promise<Customer[]>;
+  getCustomer(id: string, organizationId?: string | null): Promise<Customer | undefined>;
+  createCustomer(customer: InsertCustomer & { organizationId?: string | null }): Promise<Customer>;
+  updateCustomer(id: string, customer: Partial<InsertCustomer>, organizationId?: string | null): Promise<Customer | undefined>;
+  deleteCustomer(id: string, organizationId?: string | null): Promise<boolean>;
 
   // Subcontractor methods
-  getSubcontractors(): Promise<Subcontractor[]>;
-  getSubcontractor(id: string): Promise<Subcontractor | undefined>;
-  createSubcontractor(subcontractor: InsertSubcontractor): Promise<Subcontractor>;
-  updateSubcontractor(id: string, subcontractor: Partial<InsertSubcontractor>): Promise<Subcontractor | undefined>;
-  deleteSubcontractor(id: string): Promise<boolean>;
+  getSubcontractors(organizationId?: string | null): Promise<Subcontractor[]>;
+  getSubcontractor(id: string, organizationId?: string | null): Promise<Subcontractor | undefined>;
+  createSubcontractor(subcontractor: InsertSubcontractor & { organizationId?: string | null }): Promise<Subcontractor>;
+  updateSubcontractor(id: string, subcontractor: Partial<InsertSubcontractor>, organizationId?: string | null): Promise<Subcontractor | undefined>;
+  deleteSubcontractor(id: string, organizationId?: string | null): Promise<boolean>;
 
   // Transaction methods
-  getTransactions(): Promise<Transaction[]>;
-  getTransaction(id: string): Promise<Transaction | undefined>;
+  getTransactions(projectIds?: string[] | null): Promise<Transaction[]>;
+  getTransaction(id: string, projectIds?: string[] | null): Promise<Transaction | undefined>;
   getTransactionByInvoiceNumber(invoiceNumber: string, excludeId?: string): Promise<Transaction | undefined>;
   createTransaction(transaction: InsertTransaction): Promise<Transaction>;
-  updateTransaction(id: string, transaction: Partial<InsertTransaction>): Promise<Transaction | undefined>;
-  deleteTransaction(id: string): Promise<boolean>;
+  updateTransaction(id: string, transaction: Partial<InsertTransaction>, projectIds?: string[] | null): Promise<Transaction | undefined>;
+  deleteTransaction(id: string, projectIds?: string[] | null): Promise<boolean>;
 
   // Site Diary methods
   getSiteDiaryEntries(): Promise<SiteDiary[]>;
@@ -237,6 +237,8 @@ export interface IStorage {
   // Organization methods
   getOrganization(id: string): Promise<Organization | undefined>;
   getOrganizationByOwner(ownerId: string): Promise<Organization | undefined>;
+  getOrCreateOrganizationIdForUser(user: { id: string; role: string; companyName?: string | null; fullName?: string | null }): Promise<string | null>;
+  getProjectIdsForOrganization(organizationId: string): Promise<string[]>;
   createOrganization(org: InsertOrganization): Promise<Organization>;
   updateOrganization(id: string, org: Partial<InsertOrganization>): Promise<Organization | undefined>;
 
@@ -363,12 +365,18 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Project methods
-  async getProjects(): Promise<Project[]> {
+  async getProjects(organizationId?: string | null): Promise<Project[]> {
+    if (organizationId) {
+      return await db.select().from(projects).where(eq(projects.organizationId, organizationId));
+    }
     return await db.select().from(projects);
   }
 
-  async getProject(id: string): Promise<Project | undefined> {
-    const [project] = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
+  async getProject(id: string, organizationId?: string | null): Promise<Project | undefined> {
+    const conditions = organizationId
+      ? and(eq(projects.id, id), eq(projects.organizationId, organizationId))
+      : eq(projects.id, id);
+    const [project] = await db.select().from(projects).where(conditions).limit(1);
     return project;
   }
 
@@ -376,78 +384,115 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(projects).where(eq(projects.createdBy, userId));
   }
 
-  async createProject(project: InsertProject & { createdBy?: string }): Promise<Project> {
+  async createProject(project: InsertProject & { createdBy?: string; organizationId?: string | null }): Promise<Project> {
     const [newProject] = await db.insert(projects).values(project).returning();
     return newProject;
   }
 
-  async updateProject(id: string, project: Partial<InsertProject>): Promise<Project | undefined> {
-    const [updated] = await db.update(projects).set(project).where(eq(projects.id, id)).returning();
+  async updateProject(id: string, project: Partial<InsertProject>, organizationId?: string | null): Promise<Project | undefined> {
+    const conditions = organizationId
+      ? and(eq(projects.id, id), eq(projects.organizationId, organizationId))
+      : eq(projects.id, id);
+    const [updated] = await db.update(projects).set(project).where(conditions).returning();
     return updated;
   }
 
-  async deleteProject(id: string): Promise<boolean> {
-    const result = await db.delete(projects).where(eq(projects.id, id));
+  async deleteProject(id: string, organizationId?: string | null): Promise<boolean> {
+    const conditions = organizationId
+      ? and(eq(projects.id, id), eq(projects.organizationId, organizationId))
+      : eq(projects.id, id);
+    const result = await db.delete(projects).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Customer methods
-  async getCustomers(): Promise<Customer[]> {
+  async getCustomers(organizationId?: string | null): Promise<Customer[]> {
+    if (organizationId) {
+      return await db.select().from(customers).where(eq(customers.organizationId, organizationId));
+    }
     return await db.select().from(customers);
   }
 
-  async getCustomer(id: string): Promise<Customer | undefined> {
-    const [customer] = await db.select().from(customers).where(eq(customers.id, id)).limit(1);
+  async getCustomer(id: string, organizationId?: string | null): Promise<Customer | undefined> {
+    const conditions = organizationId
+      ? and(eq(customers.id, id), eq(customers.organizationId, organizationId))
+      : eq(customers.id, id);
+    const [customer] = await db.select().from(customers).where(conditions).limit(1);
     return customer;
   }
 
-  async createCustomer(customer: InsertCustomer): Promise<Customer> {
+  async createCustomer(customer: InsertCustomer & { organizationId?: string | null }): Promise<Customer> {
     const [newCustomer] = await db.insert(customers).values(customer as any).returning();
     return newCustomer;
   }
 
-  async updateCustomer(id: string, customer: Partial<InsertCustomer>): Promise<Customer | undefined> {
-    const [updated] = await db.update(customers).set(customer as any).where(eq(customers.id, id)).returning();
+  async updateCustomer(id: string, customer: Partial<InsertCustomer>, organizationId?: string | null): Promise<Customer | undefined> {
+    const conditions = organizationId
+      ? and(eq(customers.id, id), eq(customers.organizationId, organizationId))
+      : eq(customers.id, id);
+    const [updated] = await db.update(customers).set(customer as any).where(conditions).returning();
     return updated;
   }
 
-  async deleteCustomer(id: string): Promise<boolean> {
-    const result = await db.delete(customers).where(eq(customers.id, id));
+  async deleteCustomer(id: string, organizationId?: string | null): Promise<boolean> {
+    const conditions = organizationId
+      ? and(eq(customers.id, id), eq(customers.organizationId, organizationId))
+      : eq(customers.id, id);
+    const result = await db.delete(customers).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Subcontractor methods
-  async getSubcontractors(): Promise<Subcontractor[]> {
+  async getSubcontractors(organizationId?: string | null): Promise<Subcontractor[]> {
+    if (organizationId) {
+      return await db.select().from(subcontractors).where(eq(subcontractors.organizationId, organizationId));
+    }
     return await db.select().from(subcontractors);
   }
 
-  async getSubcontractor(id: string): Promise<Subcontractor | undefined> {
-    const [subcontractor] = await db.select().from(subcontractors).where(eq(subcontractors.id, id)).limit(1);
+  async getSubcontractor(id: string, organizationId?: string | null): Promise<Subcontractor | undefined> {
+    const conditions = organizationId
+      ? and(eq(subcontractors.id, id), eq(subcontractors.organizationId, organizationId))
+      : eq(subcontractors.id, id);
+    const [subcontractor] = await db.select().from(subcontractors).where(conditions).limit(1);
     return subcontractor;
   }
 
-  async createSubcontractor(subcontractor: InsertSubcontractor): Promise<Subcontractor> {
+  async createSubcontractor(subcontractor: InsertSubcontractor & { organizationId?: string | null }): Promise<Subcontractor> {
     const [newSubcontractor] = await db.insert(subcontractors).values(subcontractor as any).returning();
     return newSubcontractor;
   }
 
-  async updateSubcontractor(id: string, subcontractor: Partial<InsertSubcontractor>): Promise<Subcontractor | undefined> {
-    const [updated] = await db.update(subcontractors).set(subcontractor as any).where(eq(subcontractors.id, id)).returning();
+  async updateSubcontractor(id: string, subcontractor: Partial<InsertSubcontractor>, organizationId?: string | null): Promise<Subcontractor | undefined> {
+    const conditions = organizationId
+      ? and(eq(subcontractors.id, id), eq(subcontractors.organizationId, organizationId))
+      : eq(subcontractors.id, id);
+    const [updated] = await db.update(subcontractors).set(subcontractor as any).where(conditions).returning();
     return updated;
   }
 
-  async deleteSubcontractor(id: string): Promise<boolean> {
-    const result = await db.delete(subcontractors).where(eq(subcontractors.id, id));
+  async deleteSubcontractor(id: string, organizationId?: string | null): Promise<boolean> {
+    const conditions = organizationId
+      ? and(eq(subcontractors.id, id), eq(subcontractors.organizationId, organizationId))
+      : eq(subcontractors.id, id);
+    const result = await db.delete(subcontractors).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Transaction methods
-  async getTransactions(): Promise<Transaction[]> {
+  async getTransactions(projectIds?: string[] | null): Promise<Transaction[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(transactions).where(inArray(transactions.projectId, projectIds));
+    }
     return await db.select().from(transactions);
   }
 
-  async getTransaction(id: string): Promise<Transaction | undefined> {
-    const [transaction] = await db.select().from(transactions).where(eq(transactions.id, id)).limit(1);
+  async getTransaction(id: string, projectIds?: string[] | null): Promise<Transaction | undefined> {
+    const conditions = projectIds
+      ? and(eq(transactions.id, id), inArray(transactions.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(transactions.id, id);
+    const [transaction] = await db.select().from(transactions).where(conditions).limit(1);
     return transaction;
   }
 
@@ -467,23 +512,36 @@ export class DatabaseStorage implements IStorage {
     return newTransaction;
   }
 
-  async updateTransaction(id: string, transaction: Partial<InsertTransaction>): Promise<Transaction | undefined> {
-    const [updated] = await db.update(transactions).set(transaction).where(eq(transactions.id, id)).returning();
+  async updateTransaction(id: string, transaction: Partial<InsertTransaction>, projectIds?: string[] | null): Promise<Transaction | undefined> {
+    const conditions = projectIds
+      ? and(eq(transactions.id, id), inArray(transactions.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(transactions.id, id);
+    const [updated] = await db.update(transactions).set(transaction).where(conditions).returning();
     return updated;
   }
 
-  async deleteTransaction(id: string): Promise<boolean> {
-    const result = await db.delete(transactions).where(eq(transactions.id, id));
+  async deleteTransaction(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(transactions.id, id), inArray(transactions.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(transactions.id, id);
+    const result = await db.delete(transactions).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Site Diary methods
-  async getSiteDiaryEntries(): Promise<SiteDiary[]> {
+  async getSiteDiaryEntries(projectIds?: string[] | null): Promise<SiteDiary[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(siteDiary).where(inArray(siteDiary.projectId, projectIds));
+    }
     return await db.select().from(siteDiary);
   }
 
-  async getSiteDiaryEntry(id: string): Promise<SiteDiary | undefined> {
-    const [entry] = await db.select().from(siteDiary).where(eq(siteDiary.id, id)).limit(1);
+  async getSiteDiaryEntry(id: string, projectIds?: string[] | null): Promise<SiteDiary | undefined> {
+    const conditions = projectIds
+      ? and(eq(siteDiary.id, id), inArray(siteDiary.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(siteDiary.id, id);
+    const [entry] = await db.select().from(siteDiary).where(conditions).limit(1);
     return entry;
   }
 
@@ -499,23 +557,36 @@ export class DatabaseStorage implements IStorage {
     return newEntry;
   }
 
-  async updateSiteDiaryEntry(id: string, entry: Partial<InsertSiteDiary>): Promise<SiteDiary | undefined> {
-    const [updated] = await db.update(siteDiary).set(entry).where(eq(siteDiary.id, id)).returning();
+  async updateSiteDiaryEntry(id: string, entry: Partial<InsertSiteDiary>, projectIds?: string[] | null): Promise<SiteDiary | undefined> {
+    const conditions = projectIds
+      ? and(eq(siteDiary.id, id), inArray(siteDiary.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(siteDiary.id, id);
+    const [updated] = await db.update(siteDiary).set(entry).where(conditions).returning();
     return updated;
   }
 
-  async deleteSiteDiaryEntry(id: string): Promise<boolean> {
-    const result = await db.delete(siteDiary).where(eq(siteDiary.id, id));
+  async deleteSiteDiaryEntry(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(siteDiary.id, id), inArray(siteDiary.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(siteDiary.id, id);
+    const result = await db.delete(siteDiary).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Timesheet methods
-  async getTimesheets(): Promise<Timesheet[]> {
+  async getTimesheets(projectIds?: string[] | null): Promise<Timesheet[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(timesheets).where(inArray(timesheets.projectId, projectIds));
+    }
     return await db.select().from(timesheets);
   }
 
-  async getTimesheet(id: string): Promise<Timesheet | undefined> {
-    const [timesheet] = await db.select().from(timesheets).where(eq(timesheets.id, id)).limit(1);
+  async getTimesheet(id: string, projectIds?: string[] | null): Promise<Timesheet | undefined> {
+    const conditions = projectIds
+      ? and(eq(timesheets.id, id), inArray(timesheets.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(timesheets.id, id);
+    const [timesheet] = await db.select().from(timesheets).where(conditions).limit(1);
     return timesheet;
   }
 
@@ -540,22 +611,45 @@ export class DatabaseStorage implements IStorage {
     return newTimesheet;
   }
 
-  async updateTimesheet(id: string, timesheet: Partial<InsertTimesheet>): Promise<Timesheet | undefined> {
-    const [updated] = await db.update(timesheets).set(timesheet).where(eq(timesheets.id, id)).returning();
+  async updateTimesheet(id: string, timesheet: Partial<InsertTimesheet>, projectIds?: string[] | null): Promise<Timesheet | undefined> {
+    const conditions = projectIds
+      ? and(eq(timesheets.id, id), inArray(timesheets.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(timesheets.id, id);
+    const [updated] = await db.update(timesheets).set(timesheet).where(conditions).returning();
     return updated;
   }
 
-  async deleteTimesheet(id: string): Promise<boolean> {
-    const result = await db.delete(timesheets).where(eq(timesheets.id, id));
+  async deleteTimesheet(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(timesheets.id, id), inArray(timesheets.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(timesheets.id, id);
+    const result = await db.delete(timesheets).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Invoice methods
-  async getInvoices(): Promise<Invoice[]> {
+  async getInvoices(scope?: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | null): Promise<Invoice[]> {
+    if (scope) {
+      const conds = [];
+      if (scope.projectIds.length) conds.push(inArray(invoices.projectId, scope.projectIds));
+      if (scope.customerIds.length) conds.push(inArray(invoices.customerId, scope.customerIds));
+      if (scope.subcontractorIds.length) conds.push(inArray(invoices.subcontractorId, scope.subcontractorIds));
+      if (conds.length === 0) return [];
+      return await db.select().from(invoices).where(or(...conds));
+    }
     return await db.select().from(invoices);
   }
 
-  async getInvoice(id: string): Promise<Invoice | undefined> {
+  async getInvoice(id: string, scope?: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | null): Promise<Invoice | undefined> {
+    if (scope) {
+      const conds = [];
+      if (scope.projectIds.length) conds.push(inArray(invoices.projectId, scope.projectIds));
+      if (scope.customerIds.length) conds.push(inArray(invoices.customerId, scope.customerIds));
+      if (scope.subcontractorIds.length) conds.push(inArray(invoices.subcontractorId, scope.subcontractorIds));
+      if (conds.length === 0) return undefined;
+      const [invoice] = await db.select().from(invoices).where(and(eq(invoices.id, id), or(...conds))).limit(1);
+      return invoice;
+    }
     const [invoice] = await db.select().from(invoices).where(eq(invoices.id, id)).limit(1);
     return invoice;
   }
@@ -576,23 +670,62 @@ export class DatabaseStorage implements IStorage {
     return newInvoice;
   }
 
-  async updateInvoice(id: string, invoice: Partial<InsertInvoice>): Promise<Invoice | undefined> {
+  async updateInvoice(id: string, invoice: Partial<InsertInvoice>, scope?: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | null): Promise<Invoice | undefined> {
+    if (scope) {
+      const conds = [];
+      if (scope.projectIds.length) conds.push(inArray(invoices.projectId, scope.projectIds));
+      if (scope.customerIds.length) conds.push(inArray(invoices.customerId, scope.customerIds));
+      if (scope.subcontractorIds.length) conds.push(inArray(invoices.subcontractorId, scope.subcontractorIds));
+      if (conds.length === 0) return undefined;
+      const [updated] = await db.update(invoices).set(invoice).where(and(eq(invoices.id, id), or(...conds))).returning();
+      return updated;
+    }
     const [updated] = await db.update(invoices).set(invoice).where(eq(invoices.id, id)).returning();
     return updated;
   }
 
-  async deleteInvoice(id: string): Promise<boolean> {
+  async deleteInvoice(id: string, scope?: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | null): Promise<boolean> {
+    if (scope) {
+      const conds = [];
+      if (scope.projectIds.length) conds.push(inArray(invoices.projectId, scope.projectIds));
+      if (scope.customerIds.length) conds.push(inArray(invoices.customerId, scope.customerIds));
+      if (scope.subcontractorIds.length) conds.push(inArray(invoices.subcontractorId, scope.subcontractorIds));
+      if (conds.length === 0) return false;
+      const result = await db.delete(invoices).where(and(eq(invoices.id, id), or(...conds)));
+      return result.rowCount ? result.rowCount > 0 : false;
+    }
     const result = await db.delete(invoices).where(eq(invoices.id, id));
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
+  // Organizasyona ait tüm fatura kapsamı (proje + müşteri + taşeron ID'leri) - invoices scoping için
+  async getInvoiceScopeForOrganization(organizationId: string): Promise<{ projectIds: string[]; customerIds: string[]; subcontractorIds: string[] }> {
+    const [projectRows, customerRows, subRows] = await Promise.all([
+      db.select({ id: projects.id }).from(projects).where(eq(projects.organizationId, organizationId)),
+      db.select({ id: customers.id }).from(customers).where(eq(customers.organizationId, organizationId)),
+      db.select({ id: subcontractors.id }).from(subcontractors).where(eq(subcontractors.organizationId, organizationId)),
+    ]);
+    return {
+      projectIds: projectRows.map((r) => r.id),
+      customerIds: customerRows.map((r) => r.id),
+      subcontractorIds: subRows.map((r) => r.id),
+    };
+  }
+
   // Progress Payment methods
-  async getProgressPayments(): Promise<ProgressPayment[]> {
+  async getProgressPayments(projectIds?: string[] | null): Promise<ProgressPayment[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(progressPayments).where(inArray(progressPayments.projectId, projectIds));
+    }
     return await db.select().from(progressPayments);
   }
 
-  async getProgressPayment(id: string): Promise<ProgressPayment | undefined> {
-    const [payment] = await db.select().from(progressPayments).where(eq(progressPayments.id, id)).limit(1);
+  async getProgressPayment(id: string, projectIds?: string[] | null): Promise<ProgressPayment | undefined> {
+    const conditions = projectIds
+      ? and(eq(progressPayments.id, id), inArray(progressPayments.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(progressPayments.id, id);
+    const [payment] = await db.select().from(progressPayments).where(conditions).limit(1);
     return payment;
   }
 
@@ -601,13 +734,19 @@ export class DatabaseStorage implements IStorage {
     return newPayment;
   }
 
-  async updateProgressPayment(id: string, payment: Partial<InsertProgressPayment>): Promise<ProgressPayment | undefined> {
-    const [updated] = await db.update(progressPayments).set(payment).where(eq(progressPayments.id, id)).returning();
+  async updateProgressPayment(id: string, payment: Partial<InsertProgressPayment>, projectIds?: string[] | null): Promise<ProgressPayment | undefined> {
+    const conditions = projectIds
+      ? and(eq(progressPayments.id, id), inArray(progressPayments.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(progressPayments.id, id);
+    const [updated] = await db.update(progressPayments).set(payment).where(conditions).returning();
     return updated;
   }
 
-  async deleteProgressPayment(id: string): Promise<boolean> {
-    const result = await db.delete(progressPayments).where(eq(progressPayments.id, id));
+  async deleteProgressPayment(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(progressPayments.id, id), inArray(progressPayments.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(progressPayments.id, id);
+    const result = await db.delete(progressPayments).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
@@ -645,12 +784,22 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Task methods
-  async getTasks(): Promise<Task[]> {
+  // Not: projectId nullable (görev projesiz olabilir). Organizasyon filtresi projeli
+  // görevlere uygulanır; projesiz görevler mevcut haliyle kısıtlanmamış kalır (ayrı bir
+  // sahiplik alanı olmadığından route seviyesinde admin/subscriber ayrımı yapılmalı).
+  async getTasks(projectIds?: string[] | null): Promise<Task[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(tasks).where(or(inArray(tasks.projectId, projectIds), isNull(tasks.projectId)));
+    }
     return await db.select().from(tasks);
   }
 
-  async getTask(id: string): Promise<Task | undefined> {
-    const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  async getTask(id: string, projectIds?: string[] | null): Promise<Task | undefined> {
+    const conditions = projectIds
+      ? and(eq(tasks.id, id), or(inArray(tasks.projectId, projectIds.length ? projectIds : ["__none__"]), isNull(tasks.projectId)))
+      : eq(tasks.id, id);
+    const [task] = await db.select().from(tasks).where(conditions).limit(1);
     return task;
   }
 
@@ -659,26 +808,39 @@ export class DatabaseStorage implements IStorage {
     return newTask;
   }
 
-  async updateTask(id: string, task: Partial<InsertTask>): Promise<Task | undefined> {
-    const [updated] = await db.update(tasks).set(task).where(eq(tasks.id, id)).returning();
+  async updateTask(id: string, task: Partial<InsertTask>, projectIds?: string[] | null): Promise<Task | undefined> {
+    const conditions = projectIds
+      ? and(eq(tasks.id, id), or(inArray(tasks.projectId, projectIds.length ? projectIds : ["__none__"]), isNull(tasks.projectId)))
+      : eq(tasks.id, id);
+    const [updated] = await db.update(tasks).set(task).where(conditions).returning();
     return updated;
   }
 
-  async deleteTask(id: string): Promise<boolean> {
-    const result = await db.delete(tasks).where(eq(tasks.id, id));
+  async deleteTask(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(tasks.id, id), or(inArray(tasks.projectId, projectIds.length ? projectIds : ["__none__"]), isNull(tasks.projectId)))
+      : eq(tasks.id, id);
+    const result = await db.delete(tasks).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Budget Item methods
-  async getBudgetItems(projectId?: string): Promise<BudgetItem[]> {
+  async getBudgetItems(projectId?: string, projectIds?: string[] | null): Promise<BudgetItem[]> {
     if (projectId) {
       return await db.select().from(budgetItems).where(eq(budgetItems.projectId, projectId));
+    }
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(budgetItems).where(inArray(budgetItems.projectId, projectIds));
     }
     return await db.select().from(budgetItems);
   }
 
-  async getBudgetItem(id: string): Promise<BudgetItem | undefined> {
-    const [item] = await db.select().from(budgetItems).where(eq(budgetItems.id, id)).limit(1);
+  async getBudgetItem(id: string, projectIds?: string[] | null): Promise<BudgetItem | undefined> {
+    const conditions = projectIds
+      ? and(eq(budgetItems.id, id), inArray(budgetItems.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(budgetItems.id, id);
+    const [item] = await db.select().from(budgetItems).where(conditions).limit(1);
     return item;
   }
 
@@ -687,23 +849,36 @@ export class DatabaseStorage implements IStorage {
     return newItem;
   }
 
-  async updateBudgetItem(id: string, item: Partial<InsertBudgetItem>): Promise<BudgetItem | undefined> {
-    const [updated] = await db.update(budgetItems).set(item).where(eq(budgetItems.id, id)).returning();
+  async updateBudgetItem(id: string, item: Partial<InsertBudgetItem>, projectIds?: string[] | null): Promise<BudgetItem | undefined> {
+    const conditions = projectIds
+      ? and(eq(budgetItems.id, id), inArray(budgetItems.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(budgetItems.id, id);
+    const [updated] = await db.update(budgetItems).set(item).where(conditions).returning();
     return updated;
   }
 
-  async deleteBudgetItem(id: string): Promise<boolean> {
-    const result = await db.delete(budgetItems).where(eq(budgetItems.id, id));
+  async deleteBudgetItem(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(budgetItems.id, id), inArray(budgetItems.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(budgetItems.id, id);
+    const result = await db.delete(budgetItems).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Contract methods
-  async getContracts(): Promise<Contract[]> {
+  async getContracts(projectIds?: string[] | null): Promise<Contract[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(contracts).where(inArray(contracts.projectId, projectIds));
+    }
     return await db.select().from(contracts);
   }
 
-  async getContract(id: string): Promise<Contract | undefined> {
-    const [contract] = await db.select().from(contracts).where(eq(contracts.id, id)).limit(1);
+  async getContract(id: string, projectIds?: string[] | null): Promise<Contract | undefined> {
+    const conditions = projectIds
+      ? and(eq(contracts.id, id), inArray(contracts.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(contracts.id, id);
+    const [contract] = await db.select().from(contracts).where(conditions).limit(1);
     return contract;
   }
 
@@ -712,19 +887,29 @@ export class DatabaseStorage implements IStorage {
     return newContract;
   }
 
-  async updateContract(id: string, contract: Partial<InsertContract>): Promise<Contract | undefined> {
-    const [updated] = await db.update(contracts).set(contract as any).where(eq(contracts.id, id)).returning();
+  async updateContract(id: string, contract: Partial<InsertContract>, projectIds?: string[] | null): Promise<Contract | undefined> {
+    const conditions = projectIds
+      ? and(eq(contracts.id, id), inArray(contracts.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(contracts.id, id);
+    const [updated] = await db.update(contracts).set(contract as any).where(conditions).returning();
     return updated;
   }
 
-  async deleteContract(id: string): Promise<boolean> {
-    // First delete all line items for this contract
+  async deleteContract(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(contracts.id, id), inArray(contracts.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(contracts.id, id);
+    // First delete all line items for this contract (only if the contract is in scope)
+    const existing = await db.select({ id: contracts.id }).from(contracts).where(conditions).limit(1);
+    if (existing.length === 0) return false;
     await db.delete(contractLineItems).where(eq(contractLineItems.contractId, id));
-    const result = await db.delete(contracts).where(eq(contracts.id, id));
+    const result = await db.delete(contracts).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Contract Line Item methods
+  // Not: contract line item'lar projectId taşımaz, contractId'ye bağlıdır.
+  // Organizasyon kontrolü route seviyesinde üst contract kaydı üzerinden yapılmalıdır (getContract ile).
   async getContractLineItems(contractId: string): Promise<ContractLineItem[]> {
     return await db.select().from(contractLineItems).where(eq(contractLineItems.contractId, contractId));
   }
@@ -750,12 +935,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Payment Plan methods
-  async getPaymentPlans(): Promise<PaymentPlan[]> {
+  async getPaymentPlans(projectIds?: string[] | null): Promise<PaymentPlan[]> {
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(paymentPlans).where(inArray(paymentPlans.projectId, projectIds));
+    }
     return await db.select().from(paymentPlans);
   }
 
-  async getPaymentPlan(id: string): Promise<PaymentPlan | undefined> {
-    const [plan] = await db.select().from(paymentPlans).where(eq(paymentPlans.id, id)).limit(1);
+  async getPaymentPlan(id: string, projectIds?: string[] | null): Promise<PaymentPlan | undefined> {
+    const conditions = projectIds
+      ? and(eq(paymentPlans.id, id), inArray(paymentPlans.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(paymentPlans.id, id);
+    const [plan] = await db.select().from(paymentPlans).where(conditions).limit(1);
     return plan;
   }
 
@@ -764,26 +956,39 @@ export class DatabaseStorage implements IStorage {
     return newPlan;
   }
 
-  async updatePaymentPlan(id: string, plan: Partial<InsertPaymentPlan>): Promise<PaymentPlan | undefined> {
-    const [updated] = await db.update(paymentPlans).set(plan).where(eq(paymentPlans.id, id)).returning();
+  async updatePaymentPlan(id: string, plan: Partial<InsertPaymentPlan>, projectIds?: string[] | null): Promise<PaymentPlan | undefined> {
+    const conditions = projectIds
+      ? and(eq(paymentPlans.id, id), inArray(paymentPlans.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(paymentPlans.id, id);
+    const [updated] = await db.update(paymentPlans).set(plan).where(conditions).returning();
     return updated;
   }
 
-  async deletePaymentPlan(id: string): Promise<boolean> {
-    const result = await db.delete(paymentPlans).where(eq(paymentPlans.id, id));
+  async deletePaymentPlan(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(paymentPlans.id, id), inArray(paymentPlans.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(paymentPlans.id, id);
+    const result = await db.delete(paymentPlans).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
   // Document methods
-  async getDocuments(projectId?: string): Promise<Document[]> {
+  async getDocuments(projectId?: string, projectIds?: string[] | null): Promise<Document[]> {
     if (projectId) {
       return await db.select().from(documents).where(eq(documents.projectId, projectId));
+    }
+    if (projectIds) {
+      if (projectIds.length === 0) return [];
+      return await db.select().from(documents).where(inArray(documents.projectId, projectIds));
     }
     return await db.select().from(documents);
   }
 
-  async getDocument(id: string): Promise<Document | undefined> {
-    const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+  async getDocument(id: string, projectIds?: string[] | null): Promise<Document | undefined> {
+    const conditions = projectIds
+      ? and(eq(documents.id, id), inArray(documents.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(documents.id, id);
+    const [doc] = await db.select().from(documents).where(conditions).limit(1);
     return doc;
   }
 
@@ -792,13 +997,19 @@ export class DatabaseStorage implements IStorage {
     return newDoc;
   }
 
-  async updateDocument(id: string, doc: Partial<InsertDocument>): Promise<Document | undefined> {
-    const [updated] = await db.update(documents).set(doc).where(eq(documents.id, id)).returning();
+  async updateDocument(id: string, doc: Partial<InsertDocument>, projectIds?: string[] | null): Promise<Document | undefined> {
+    const conditions = projectIds
+      ? and(eq(documents.id, id), inArray(documents.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(documents.id, id);
+    const [updated] = await db.update(documents).set(doc).where(conditions).returning();
     return updated;
   }
 
-  async deleteDocument(id: string): Promise<boolean> {
-    const result = await db.delete(documents).where(eq(documents.id, id));
+  async deleteDocument(id: string, projectIds?: string[] | null): Promise<boolean> {
+    const conditions = projectIds
+      ? and(eq(documents.id, id), inArray(documents.projectId, projectIds.length ? projectIds : ["__none__"]))
+      : eq(documents.id, id);
+    const result = await db.delete(documents).where(conditions);
     return result.rowCount ? result.rowCount > 0 : false;
   }
 
@@ -869,6 +1080,36 @@ export class DatabaseStorage implements IStorage {
   async updateOrganization(id: string, org: Partial<InsertOrganization>): Promise<Organization | undefined> {
     const [updated] = await db.update(organizations).set(org).where(eq(organizations.id, id)).returning();
     return updated;
+  }
+
+  // Bir kullanıcının veri erişimi için kullanacağı organizationId'yi çözer.
+  // - Kullanıcı bir organizasyona üyeyse (davet edilmişse) o organizasyonu döner.
+  // - Kullanıcı kendi organizasyonunun sahibiyse onu döner.
+  // - Hiçbiri yoksa (subscriber/admin için) otomatik olarak kendi organizasyonunu oluşturur.
+  // - Demo kullanıcılar için organizasyon oluşturulmaz (createdBy ile zaten izole ediliyorlar), null döner.
+  async getOrCreateOrganizationIdForUser(user: { id: string; role: string; companyName?: string | null; fullName?: string | null }): Promise<string | null> {
+    const membership = await this.getOrganizationMemberByUser(user.id);
+    if (membership) return membership.organizationId;
+
+    const owned = await this.getOrganizationByOwner(user.id);
+    if (owned) return owned.id;
+
+    if (user.role === "demo") return null;
+
+    const newOrg = await this.createOrganization({
+      name: user.companyName || user.fullName || "Organizasyonum",
+      ownerId: user.id,
+      plan: "starter",
+      maxUsers: 1,
+    });
+    return newOrg.id;
+  }
+
+  // Bir organizasyona ait tüm proje ID'lerini döner. Çocuk tabloları (transactions,
+  // invoices, tasks vb.) projectId üzerinden bu listeyle filtrelemek için kullanılır.
+  async getProjectIdsForOrganization(organizationId: string): Promise<string[]> {
+    const rows = await db.select({ id: projects.id }).from(projects).where(eq(projects.organizationId, organizationId));
+    return rows.map((r) => r.id);
   }
 
   // Organization Member methods
@@ -958,15 +1199,28 @@ export class DatabaseStorage implements IStorage {
     return pending.length;
   }
 
-  async getCustomTypes(): Promise<CustomType[]> {
+  // Not: organizationId nullable — null olan kayıtlar global/varsayılan türlerdir ve
+  // herkese görünür kalır; belirli bir organizasyona ait türler yalnızca o organizasyona gösterilir.
+  async getCustomTypes(organizationId?: string | null): Promise<CustomType[]> {
+    if (organizationId) {
+      return await db.select().from(customTypes)
+        .where(or(eq(customTypes.organizationId, organizationId), isNull(customTypes.organizationId)));
+    }
     return await db.select().from(customTypes);
   }
 
-  async getCustomTypesByCategory(category: string): Promise<CustomType[]> {
+  async getCustomTypesByCategory(category: string, organizationId?: string | null): Promise<CustomType[]> {
+    if (organizationId) {
+      return await db.select().from(customTypes)
+        .where(and(
+          eq(customTypes.category, category),
+          or(eq(customTypes.organizationId, organizationId), isNull(customTypes.organizationId))
+        ));
+    }
     return await db.select().from(customTypes).where(eq(customTypes.category, category));
   }
 
-  async createCustomType(data: InsertCustomType): Promise<CustomType> {
+  async createCustomType(data: InsertCustomType & { organizationId?: string | null }): Promise<CustomType> {
     const [customType] = await db.insert(customTypes).values(data).returning();
     return customType;
   }

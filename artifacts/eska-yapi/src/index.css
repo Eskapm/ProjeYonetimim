@@ -442,11 +442,22 @@
     display: table-footer-group !important;
   }
 
+  /* Bir satırın ortadan ikiye bölünmesini engeller — "yarım kalan satır" sorununun
+     asıl sebebi buydu: table'ın kendisi break-inside:auto olduğu için tarayıcı
+     sayfayı herhangi bir satırın içinden bölebiliyordu. Artık bölme sadece
+     satır sınırlarında olur, satırlar bütün halde bir sonraki sayfaya geçer. */
+  table tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
   table th,
   table td {
     border: 1px solid #ddd !important;
     padding: 6px 8px !important;
     font-size: 11px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   .font-mono {

@@ -94,6 +94,9 @@ export function PDFExportButton({ className, documentTitle = "Rapor", transactio
             table { width: 100%; border-collapse: collapse; font-size: 10px; }
             th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }
             th { background: #f5f5f5; font-weight: bold; }
+            thead { display: table-header-group; }
+            tr { page-break-inside: avoid; break-inside: avoid; }
+            td, th { page-break-inside: avoid; break-inside: avoid; }
             .text-right { text-align: right; }
             .font-bold { font-weight: bold; }
             .text-green-600 { color: #16a34a; }
@@ -101,6 +104,7 @@ export function PDFExportButton({ className, documentTitle = "Rapor", transactio
             @media print {
               body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
               .pdf-page { page-break-after: always; }
+              tr { page-break-inside: avoid; break-inside: avoid; }
             }
           </style>
         </head>

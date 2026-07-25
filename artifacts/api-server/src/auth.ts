@@ -8,6 +8,7 @@ import cookieSignature from "cookie-signature";
 import { storage } from "./storage";
 import { User as SelectUser, registerUserSchema, passwordSchema } from "@workspace/db";
 import { sendNewRegistrationNotification } from "./email";
+import { authRateLimiter, sensitiveRateLimiter } from "./rateLimiter";
 
 // Lockout ayarları
 const MAX_FAILED_ATTEMPTS = 5;
@@ -162,7 +163,7 @@ export function setupAuth(app: Express) {
   });
 
   // Kayıt sistemi
-  app.post("/api/register", async (req, res) => {
+  app.post("/api/register", authRateLimiter, async (req, res) => {
     try {
       // Validate request body
       const validationResult = registerUserSchema.safeParse(req.body);
@@ -231,7 +232,7 @@ export function setupAuth(app: Express) {
     }
   });
 
-  app.post("/api/login", (req, res, next) => {
+  app.post("/api/login", authRateLimiter, (req, res, next) => {
     passport.authenticate("local", (err: any, user: any, info: any) => {
       if (err) {
         return res.status(500).json({ message: "Giriş sırasında hata oluştu." });
@@ -300,7 +301,7 @@ export function setupAuth(app: Express) {
   });
 
   // Şifre sıfırlama token oluştur
-  app.post("/api/auth/forgot-password", async (req, res) => {
+  app.post("/api/auth/forgot-password", sensitiveRateLimiter, async (req, res) => {
     try {
       const { email } = req.body;
       if (!email) {
@@ -339,7 +340,7 @@ export function setupAuth(app: Express) {
   });
 
   // Şifre sıfırlama
-  app.post("/api/auth/reset-password", async (req, res) => {
+  app.post("/api/auth/reset-password", sensitiveRateLimiter, async (req, res) => {
     try {
       const { token, newPassword } = req.body;
       
@@ -404,7 +405,7 @@ export function setupAuth(app: Express) {
 
   // GEÇICI: Production'da admin oluşturmak/sıfırlamak için acil durum endpoint'i
   // Bu endpoint kullanıldıktan sonra kaldırılmalıdır!
-  app.post("/api/admin/emergency-reset", async (req, res) => {
+  app.post("/api/admin/emergency-reset", sensitiveRateLimiter, async (req, res) => {
     try {
       const { secret, newPassword } = req.body;
       

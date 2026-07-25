@@ -25,8 +25,19 @@ app.use(
     },
   }),
 );
+// İzin verilen origin listesi: prod/staging domain'leri env'den, dev için localhost
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:5173,http://localhost:3000")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    // origin yoksa (mobil app, curl, server-to-server) izin ver
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    callback(new Error(`CORS: ${origin} adresine izin verilmiyor`));
+  },
   credentials: true,
   allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Token"],
   exposedHeaders: ["Set-Cookie"],

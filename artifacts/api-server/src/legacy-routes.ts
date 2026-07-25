@@ -136,6 +136,27 @@ async function requireDemoLimitedWrite(req: Request, res: Response, next: NextFu
   next();
 }
 
+// Her istekte kullanıcının organizasyonunu çözer ve req.organizationId'ye yazar.
+// Demo kullanıcılar için organizationId null kalır (onlar zaten createdBy ile izole ediliyor).
+// Admin kendi organizasyonu olsa da veri erişiminde kısıtlanmadığı için (bkz. requireModulePermission)
+// bu alan admin akışlarında route bazında opsiyonel olarak kullanılır.
+async function attachOrganizationScope(req: Request, res: Response, next: NextFunction) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).send("Giriş yapmanız gerekiyor");
+  }
+  const user = req.user as any;
+  try {
+    // Admin (sistem yöneticisi) tüm organizasyonların verisini görebilmeli, kısıtlama uygulanmaz
+    (req as any).organizationId = user.role === "admin"
+      ? null
+      : await storage.getOrCreateOrganizationIdForUser(user);
+    next();
+  } catch (err) {
+    console.error("Organizasyon çözümleme hatası:", err);
+    res.status(500).json({ message: "Organizasyon bilgisi alınamadı." });
+  }
+}
+
 // Demo limit kontrolü yardımcı fonksiyonu
 async function checkDemoLimit(user: any, limitKey: DemoLimitKey, currentCount: number): Promise<{ allowed: boolean; error?: any }> {
   if (user.role === "admin" || user.role === "subscriber") {
@@ -227,31 +248,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Project routes - Sadece aboneler ve adminler erişebilir
-  app.get("/api/projects", requireSubscriber, async (req, res) => {
+  app.get("/api/projects", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
-      
+
       // Demo kullanıcılar sadece kendi projelerini görebilir
       if (user.role === "demo") {
         const projects = await storage.getProjectsByUserId(user.id);
         return res.json(projects);
       }
-      
-      const projects = await storage.getProjects();
+
+      const projects = await storage.getProjects((req as any).organizationId);
       res.json(projects);
     } catch (error) {
       res.status(500).send("Projeler yüklenirken hata oluştu");
     }
   });
 
-  app.get("/api/projects/:id", requireSubscriber, async (req, res) => {
+  app.get("/api/projects/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
-      const project = await storage.getProject(req.params.id as string);
+      const project = await storage.getProject(req.params.id as string, (req as any).organizationId);
       if (!project) {
         return res.status(404).send("Proje bulunamadı");
       }
-      
+
       // Demo kullanıcılar sadece kendi projelerine erişebilir
       if (user.role === "demo" && project.createdBy !== user.id) {
         return res.status(403).json({
@@ -259,17 +280,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
           upgradeRequired: true
         });
       }
-      
+
       res.json(project);
     } catch (error) {
       res.status(500).send("Proje yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/projects", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/projects", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
-      
+
       // Demo kullanıcılar için proje limiti kontrolü
       if (user.role === "demo") {
         const existingProjects = await storage.getProjectsByUserId(user.id);
@@ -278,10 +299,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(403).json(limitCheck.error);
         }
       }
-      
+
       const validatedData = insertProjectSchema.parse(req.body);
-      // Projeye kullanıcı ID'si ekle
-      const projectData = { ...validatedData, createdBy: user.id };
+      // Projeye kullanıcı ID'si ve organizasyon ekle
+      const projectData = { ...validatedData, createdBy: user.id, organizationId: (req as any).organizationId };
       const project = await storage.createProject(projectData);
       res.status(201).json(project);
     } catch (error: any) {
@@ -292,10 +313,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/projects/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/projects/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
       const validatedData = insertProjectSchema.partial().parse(req.body);
-      const project = await storage.updateProject(req.params.id as string, validatedData);
+      const project = await storage.updateProject(req.params.id as string, validatedData, (req as any).organizationId);
       if (!project) {
         return res.status(404).send("Proje bulunamadı");
       }
@@ -308,9 +329,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/projects/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/projects/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteProject(req.params.id as string);
+      const success = await storage.deleteProject(req.params.id as string, (req as any).organizationId);
       if (!success) {
         return res.status(404).send("Proje bulunamadı");
       }
@@ -321,30 +342,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Customer routes
-  app.get("/api/customers", requireSubscriber, async (req, res) => {
+  app.get("/api/customers", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const customers = await storage.getCustomers();
+      const customers = await storage.getCustomers((req as any).organizationId);
       res.json(customers);
     } catch (error) {
       res.status(500).send("Müşteriler yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/customers", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/customers", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
-      
+      const organizationId = (req as any).organizationId;
+
       // Demo kullanıcılar için müşteri limiti kontrolü
       if (user.role === "demo") {
-        const existingCustomers = await storage.getCustomers();
+        const existingCustomers = await storage.getCustomers(organizationId);
         const limitCheck = await checkDemoLimit(user, "customers", existingCustomers.length);
         if (!limitCheck.allowed) {
           return res.status(403).json(limitCheck.error);
         }
       }
-      
+
       const validatedData = insertCustomerSchema.parse(req.body);
-      const customer = await storage.createCustomer(validatedData);
+      const customer = await storage.createCustomer({ ...validatedData, organizationId });
       res.status(201).json(customer);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -354,10 +376,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/customers/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
       const validatedData = insertCustomerBaseSchema.partial().parse(req.body);
-      const customer = await storage.updateCustomer(req.params.id as string, validatedData);
+      const customer = await storage.updateCustomer(req.params.id as string, validatedData, (req as any).organizationId);
       if (!customer) {
         return res.status(404).send("Müşteri bulunamadı");
       }
@@ -370,9 +392,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/customers/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/customers/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteCustomer(req.params.id as string);
+      const success = await storage.deleteCustomer(req.params.id as string, (req as any).organizationId);
       if (!success) {
         return res.status(404).send("Müşteri bulunamadı");
       }
@@ -383,30 +405,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Subcontractor routes
-  app.get("/api/subcontractors", requireSubscriber, async (req, res) => {
+  app.get("/api/subcontractors", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const subcontractors = await storage.getSubcontractors();
+      const subcontractors = await storage.getSubcontractors((req as any).organizationId);
       res.json(subcontractors);
     } catch (error) {
       res.status(500).send("Taşeronlar yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/subcontractors", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/subcontractors", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
-      
+      const organizationId = (req as any).organizationId;
+
       // Demo kullanıcılar için taşeron limiti kontrolü
       if (user.role === "demo") {
-        const existingSubcontractors = await storage.getSubcontractors();
+        const existingSubcontractors = await storage.getSubcontractors(organizationId);
         const limitCheck = await checkDemoLimit(user, "subcontractors", existingSubcontractors.length);
         if (!limitCheck.allowed) {
           return res.status(403).json(limitCheck.error);
         }
       }
-      
+
       const validatedData = insertSubcontractorSchema.parse(req.body);
-      const subcontractor = await storage.createSubcontractor(validatedData);
+      const subcontractor = await storage.createSubcontractor({ ...validatedData, organizationId });
       res.status(201).json(subcontractor);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -416,10 +439,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
       const validatedData = insertSubcontractorSchema.partial().parse(req.body);
-      const subcontractor = await storage.updateSubcontractor(req.params.id as string, validatedData);
+      const subcontractor = await storage.updateSubcontractor(req.params.id as string, validatedData, (req as any).organizationId);
       if (!subcontractor) {
         return res.status(404).send("Taşeron bulunamadı");
       }
@@ -432,9 +455,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/subcontractors/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteSubcontractor(req.params.id as string);
+      const success = await storage.deleteSubcontractor(req.params.id as string, (req as any).organizationId);
       if (!success) {
         return res.status(404).send("Taşeron bulunamadı");
       }
@@ -445,52 +468,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Transaction routes
-  app.get("/api/transactions", requireSubscriber, async (req, res) => {
+  app.get("/api/transactions", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
       const projectIdFilter = req.query.projectId as string | undefined;
-      let txList = await storage.getTransactions();
-      
-      // Demo kullanıcılar sadece kendi projelerine ait işlemleri görebilir
+      const organizationId = (req as any).organizationId;
+
+      let transactions: Awaited<ReturnType<typeof storage.getTransactions>>;
       if (user.role === "demo") {
+        // Demo kullanıcılar sadece kendi projelerine ait işlemleri görebilir
         const userProjects = await storage.getProjectsByUserId(user.id);
         const userProjectIds = userProjects.map(p => p.id);
-        txList = txList.filter(t => 
-          t.projectId && userProjectIds.includes(t.projectId)
-        );
+        transactions = await storage.getTransactions(userProjectIds);
+      } else if (organizationId) {
+        // Subscriber: sadece kendi organizasyonuna ait projelerin işlemleri
+        const orgProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        transactions = await storage.getTransactions(orgProjectIds);
+      } else {
+        // Admin: kısıtlama yok
+        transactions = await storage.getTransactions();
       }
 
       if (projectIdFilter) {
-        txList = txList.filter(t => String(t.projectId) === String(projectIdFilter));
+        transactions = transactions.filter(t => String(t.projectId) === String(projectIdFilter));
       }
-
-      // Enrich with joined names (project, customer, subcontractor)
-      const [allProjects, allCustomers, allSubcontractors] = await Promise.all([
-        storage.getProjects(),
-        storage.getCustomers(),
-        storage.getSubcontractors(),
-      ]);
-      const projectMap = new Map(allProjects.map(p => [p.id, p.name]));
-      const customerMap = new Map(allCustomers.map(c => [c.id, c.companyName ?? c.name]));
-      const subcontractorMap = new Map(allSubcontractors.map(s => [s.id, s.name]));
-
-      const enriched = txList.map(t => ({
-        ...t,
-        projectName: t.projectId ? (projectMap.get(t.projectId) ?? null) : null,
-        customerName: t.customerId ? (customerMap.get(t.customerId) ?? null) : null,
-        subcontractorName: t.subcontractorId ? (subcontractorMap.get(t.subcontractorId) ?? null) : null,
-      }));
-
-      res.json(enriched);
+      
+      res.json(transactions);
     } catch (error) {
       res.status(500).send("İşlemler yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/transactions", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/transactions", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertTransactionSchema.parse(req.body);
+
+      // Organizasyon üyesi için: işlemin bağlandığı proje kendi organizasyonuna mı ait kontrolü
+      if (organizationId && validatedData.projectId) {
+        const project = await storage.getProject(validatedData.projectId, organizationId);
+        if (!project) {
+          return res.status(403).send("Bu projeye işlem ekleme yetkiniz yok.");
+        }
+      }
       
       // Demo kullanıcılar için kontroller
       if (user.role === "demo") {
@@ -510,11 +531,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         
         // Toplam işlem limiti kontrolü
-        const allTransactions = await storage.getTransactions();
-        const userTransactions = allTransactions.filter(t => {
-          const p = t.projectId;
-          return p === project.id;
-        });
+        const userTransactions = await storage.getTransactions([project.id]);
         const limitCheck = await checkDemoLimit(user, "transactions", userTransactions.length);
         if (!limitCheck.allowed) {
           return res.status(403).json(limitCheck.error);
@@ -580,14 +597,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.patch("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertTransactionSchema.partial().parse(req.body);
-      const currentTransaction = await storage.getTransaction(req.params.id as string);
+
+      // Subscriber: sadece kendi organizasyonuna ait projelerin işlemlerine erişebilir
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+
+      const currentTransaction = await storage.getTransaction(req.params.id as string, scopeProjectIds);
       
       if (!currentTransaction) {
         return res.status(404).send("İşlem bulunamadı");
+      }
+
+      // Subscriber işlemi başka bir organizasyonun projesine taşıyamaz
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye işlem atayamazsınız.");
       }
       
       // Demo kullanıcılar sadece kendi projelerine ait işlemleri düzenleyebilir
@@ -644,7 +674,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      const transaction = await storage.updateTransaction(req.params.id as string, validatedData);
+      const transaction = await storage.updateTransaction(req.params.id as string, validatedData, scopeProjectIds);
       if (!transaction) {
         return res.status(404).send("İşlem bulunamadı");
       }
@@ -701,10 +731,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.delete("/api/transactions/:id", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
-      const transaction = await storage.getTransaction(req.params.id as string);
+      const organizationId = (req as any).organizationId;
+
+      // Subscriber: sadece kendi organizasyonuna ait projelerin işlemlerine erişebilir
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+
+      const transaction = await storage.getTransaction(req.params.id as string, scopeProjectIds);
       
       if (!transaction) {
         return res.status(404).send("İşlem bulunamadı");
@@ -731,7 +769,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const linkedProgressPaymentId = transaction.linkedProgressPaymentId;
       const transactionType = transaction.type;
       
-      const success = await storage.deleteTransaction(req.params.id as string);
+      const success = await storage.deleteTransaction(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("İşlem bulunamadı");
       }
@@ -748,19 +786,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Site Diary routes
-  app.get("/api/site-diary", requireSubscriber, async (req, res) => {
+  app.get("/api/site-diary", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const entries = await storage.getSiteDiaryEntries();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const entries = await storage.getSiteDiaryEntries(scopeProjectIds);
       res.json(entries);
     } catch (error) {
       res.status(500).send("Şantiye defteri yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/site-diary", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/site-diary", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertSiteDiarySchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye şantiye defteri ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye şantiye defteri ekleyemezsiniz.");
+        }
+      }
       
       // Demo kullanıcılar için şantiye günlüğü limiti kontrolü (proje başına)
       if (user.role === "demo") {
@@ -801,10 +854,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/site-diary/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/site-diary/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertSiteDiarySchema.partial().parse(req.body);
-      const entry = await storage.updateSiteDiaryEntry(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye şantiye defterini taşıyamazsınız.");
+      }
+      const entry = await storage.updateSiteDiaryEntry(req.params.id as string, validatedData, scopeProjectIds);
       if (!entry) {
         return res.status(404).send("Şantiye defteri kaydı bulunamadı");
       }
@@ -817,9 +879,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/site-diary/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/site-diary/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteSiteDiaryEntry(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const success = await storage.deleteSiteDiaryEntry(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Şantiye defteri kaydı bulunamadı");
       }
@@ -830,9 +898,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Timesheet (Puantaj) routes
-  app.get("/api/timesheets", requireSubscriber, async (req, res) => {
+  app.get("/api/timesheets", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const timesheets = await storage.getTimesheets();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const timesheets = await storage.getTimesheets(scopeProjectIds);
       res.json(timesheets);
     } catch (error) {
       res.status(500).send("Puantaj kayıtları yüklenirken hata oluştu");
@@ -866,10 +940,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   }
 
-  app.post("/api/timesheets", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/timesheets", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertTimesheetSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye puantaj ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye puantaj ekleyemezsiniz.");
+        }
+      }
       
       // Demo kullanıcılar için puantaj limiti kontrolü (proje başına)
       if (user.role === "demo") {
@@ -895,13 +978,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/timesheets/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/timesheets/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+
       // Get original timesheet to know old project/date
-      const originalTimesheet = await storage.getTimesheet(req.params.id as string);
+      const originalTimesheet = await storage.getTimesheet(req.params.id as string, scopeProjectIds);
+      if (!originalTimesheet) {
+        return res.status(404).send("Puantaj kaydı bulunamadı");
+      }
       
       const validatedData = insertTimesheetSchema.partial().parse(req.body);
-      const timesheet = await storage.updateTimesheet(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye puantaj taşıyamazsınız.");
+      }
+      const timesheet = await storage.updateTimesheet(req.params.id as string, validatedData, scopeProjectIds);
       if (!timesheet) {
         return res.status(404).send("Puantaj kaydı bulunamadı");
       }
@@ -924,12 +1020,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/timesheets/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/timesheets/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+
       // Get timesheet before deleting to know project/date
-      const timesheet = await storage.getTimesheet(req.params.id as string);
+      const timesheet = await storage.getTimesheet(req.params.id as string, scopeProjectIds);
+      if (!timesheet) {
+        return res.status(404).send("Puantaj kaydı bulunamadı");
+      }
       
-      const success = await storage.deleteTimesheet(req.params.id as string);
+      const success = await storage.deleteTimesheet(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Puantaj kaydı bulunamadı");
       }
@@ -963,19 +1069,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Invoice routes
-  app.get("/api/invoices", requireSubscriber, async (req, res) => {
+  app.get("/api/invoices", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const invoices = await storage.getInvoices();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scope: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scope = await storage.getInvoiceScopeForOrganization(organizationId);
+      }
+      const invoices = await storage.getInvoices(scope);
       res.json(invoices);
     } catch (error) {
       res.status(500).send("Faturalar yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/invoices", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/invoices", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertInvoiceSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir proje/müşteri/taşerona fatura ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scope = await storage.getInvoiceScopeForOrganization(organizationId);
+        if (validatedData.projectId && !scope.projectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye fatura ekleyemezsiniz.");
+        }
+        if (validatedData.customerId && !scope.customerIds.includes(validatedData.customerId)) {
+          return res.status(403).send("Bu müşteriye fatura ekleyemezsiniz.");
+        }
+        if (validatedData.subcontractorId && !scope.subcontractorIds.includes(validatedData.subcontractorId)) {
+          return res.status(403).send("Bu taşerona fatura ekleyemezsiniz.");
+        }
+      }
       
       // Demo kullanıcılar için fatura limiti kontrolü
       if (user.role === "demo") {
@@ -1036,13 +1163,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/invoices/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/invoices/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scope: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scope = await storage.getInvoiceScopeForOrganization(organizationId);
+      }
       const validatedData = insertInvoiceSchema.partial().parse(req.body);
+      if (scope) {
+        if (validatedData.projectId && !scope.projectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye fatura taşıyamazsınız.");
+        }
+        if (validatedData.customerId && !scope.customerIds.includes(validatedData.customerId)) {
+          return res.status(403).send("Bu müşteriye fatura atayamazsınız.");
+        }
+        if (validatedData.subcontractorId && !scope.subcontractorIds.includes(validatedData.subcontractorId)) {
+          return res.status(403).send("Bu taşerona fatura atayamazsınız.");
+        }
+      }
       
       // Fatura numarası mükerrer kontrolü - sadece fatura numarası DEĞİŞİYORSA kontrol et
       if (validatedData.invoiceNumber) {
-        const currentInvoice = await storage.getInvoice(req.params.id as string);
+        const currentInvoice = await storage.getInvoice(req.params.id as string, scope);
         // Fatura numarası değişiyorsa mükerrer kontrolü yap
         if (currentInvoice && currentInvoice.invoiceNumber !== validatedData.invoiceNumber) {
           const existingInvoice = await storage.getInvoiceByNumber(validatedData.invoiceNumber, req.params.id as string);
@@ -1056,7 +1200,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      const invoice = await storage.updateInvoice(req.params.id as string, validatedData);
+      const invoice = await storage.updateInvoice(req.params.id as string, validatedData, scope);
       if (!invoice) {
         return res.status(404).send("Fatura bulunamadı");
       }
@@ -1069,9 +1213,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/invoices/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/invoices/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteInvoice(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scope: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scope = await storage.getInvoiceScopeForOrganization(organizationId);
+      }
+      const success = await storage.deleteInvoice(req.params.id as string, scope);
       if (!success) {
         return res.status(404).send("Fatura bulunamadı");
       }
@@ -1082,18 +1232,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Task routes (İş Programı Görevleri)
-  app.get("/api/tasks", requireSubscriber, async (req, res) => {
+  app.get("/api/tasks", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const tasks = await storage.getTasks();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const tasks = await storage.getTasks(scopeProjectIds);
       res.json(tasks);
     } catch (error) {
       res.status(500).send("Görevler yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/tasks", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/tasks", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       
       // Demo kullanıcılar için görev limiti kontrolü
       if (user.role === "demo") {
@@ -1105,6 +1262,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const validatedData = insertTaskSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye görev ekleyemez
+      if (user.role === "subscriber" && organizationId && validatedData.projectId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye görev ekleyemezsiniz.");
+        }
+      }
+
       const task = await storage.createTask(validatedData);
       res.status(201).json(task);
     } catch (error: any) {
@@ -1117,10 +1283,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/tasks/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/tasks/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+
       const validatedData = insertTaskSchema.partial().parse(req.body);
-      const task = await storage.updateTask(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye görev taşıyamazsınız.");
+      }
+      const task = await storage.updateTask(req.params.id as string, validatedData, scopeProjectIds);
       if (!task) {
         return res.status(404).send("Görev bulunamadı");
       }
@@ -1133,9 +1309,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/tasks/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/tasks/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteTask(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const success = await storage.deleteTask(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Görev bulunamadı");
       }
@@ -1146,9 +1328,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Progress Payment routes (Hakediş)
-  app.get("/api/progress-payments", requireSubscriber, async (req, res) => {
+  app.get("/api/progress-payments", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const payments = await storage.getProgressPayments();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const payments = await storage.getProgressPayments(scopeProjectIds);
       res.json(payments);
     } catch (error) {
       res.status(500).send("Hakediş kayıtları yüklenirken hata oluştu");
@@ -1156,8 +1344,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Proje bazında sözleşmeleri getir (hakediş için otomatik değer çekme)
-  app.get("/api/progress-payments/contract-info/:projectId", requireSubscriber, async (req, res) => {
+  app.get("/api/progress-payments/contract-info/:projectId", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(req.params.projectId as string)) {
+          return res.status(403).send("Bu projeye erişemezsiniz.");
+        }
+      }
       const contracts = await storage.getContracts();
       const projectContracts = contracts.filter(c => c.projectId === req.params.projectId as string);
       res.json(projectContracts);
@@ -1188,9 +1384,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/progress-payments", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       
       // Demo kullanıcılar için hakediş limiti kontrolü
       if (user.role === "demo") {
@@ -1202,6 +1399,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const validatedData = insertProgressPaymentSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye hakediş ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye hakediş ekleyemezsiniz.");
+        }
+      }
+
       const payment = await storage.createProgressPayment(validatedData);
       
       // Seçilen transaction'ların progressPaymentId'sini güncelle
@@ -1223,13 +1429,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertProgressPaymentSchema.partial().parse(req.body);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye hakediş taşıyamazsınız.");
+      }
       
       // Eğer transactionIds değişiyorsa, eski ve yeni ID'leri karşılaştır
       if (validatedData.transactionIds && Array.isArray(validatedData.transactionIds)) {
-        const oldPayment = await storage.getProgressPayment(req.params.id as string);
+        const oldPayment = await storage.getProgressPayment(req.params.id as string, scopeProjectIds);
         
         if (oldPayment && oldPayment.transactionIds && Array.isArray(oldPayment.transactionIds)) {
           const oldIds = oldPayment.transactionIds as string[];
@@ -1255,7 +1470,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      const payment = await storage.updateProgressPayment(req.params.id as string, validatedData);
+      const payment = await storage.updateProgressPayment(req.params.id as string, validatedData, scopeProjectIds);
       if (!payment) {
         return res.status(404).send("Hakediş bulunamadı");
       }
@@ -1269,9 +1484,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Hakediş onaylandığında otomatik gelir/gider işlemi oluştur
-  app.post("/api/progress-payments/:id/approve", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/progress-payments/:id/approve", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const payment = await storage.getProgressPayment(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const payment = await storage.getProgressPayment(req.params.id as string, scopeProjectIds);
       if (!payment) {
         return res.status(404).send("Hakediş bulunamadı");
       }
@@ -1366,10 +1587,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/progress-payments/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       // Hakediş silinmeden önce bağlı transaction'ları al
-      const payment = await storage.getProgressPayment(req.params.id as string);
+      const payment = await storage.getProgressPayment(req.params.id as string, scopeProjectIds);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
       
       // Transaction'ların progressPaymentId'sini null yap
       if (payment && payment.transactionIds && Array.isArray(payment.transactionIds)) {
@@ -1382,7 +1612,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Hakediş iş kalemlerini sil
       await storage.deleteProgressPaymentLineItemsByPayment(req.params.id as string);
       
-      const success = await storage.deleteProgressPayment(req.params.id as string);
+      const success = await storage.deleteProgressPayment(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Hakediş bulunamadı");
       }
@@ -1393,8 +1623,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Progress Payment Line Items routes (Birim Fiyatlı hakediş kalemleri)
-  app.get("/api/progress-payments/:paymentId/line-items", requireSubscriber, async (req, res) => {
+  // Not: line item'ların kendi projectId'si yok; erişim üst hakediş kaydı üzerinden kontrol edilir.
+  app.get("/api/progress-payments/:paymentId/line-items", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const payment = await storage.getProgressPayment(req.params.paymentId as string, scopeProjectIds);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
       const items = await storage.getProgressPaymentLineItems(req.params.paymentId as string);
       res.json(items);
     } catch (error) {
@@ -1402,8 +1643,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const payment = await storage.getProgressPayment(req.params.paymentId as string, scopeProjectIds);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
       const validatedData = insertProgressPaymentLineItemSchema.parse({
         ...req.body,
         progressPaymentId: req.params.paymentId as string
@@ -1418,8 +1669,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/progress-payments/:paymentId/line-items/bulk", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/progress-payments/:paymentId/line-items/bulk", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const payment = await storage.getProgressPayment(req.params.paymentId as string, scopeProjectIds);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
       const { items } = req.body;
       if (!Array.isArray(items)) {
         return res.status(400).send("İş kalemleri dizisi gerekli");
@@ -1444,8 +1705,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/progress-payments/:paymentId/line-items", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const payment = await storage.getProgressPayment(req.params.paymentId as string, scopeProjectIds);
+      if (!payment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
       await storage.deleteProgressPaymentLineItemsByPayment(req.params.paymentId as string);
       res.sendStatus(204);
     } catch (error) {
@@ -1454,19 +1725,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Budget Item routes
-  app.get("/api/budget-items", requireSubscriber, async (req, res) => {
+  app.get("/api/budget-items", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const projectId = req.query.projectId as string | undefined;
-      const items = await storage.getBudgetItems(projectId);
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const items = await storage.getBudgetItems(projectId, scopeProjectIds);
       res.json(items);
     } catch (error) {
       res.status(500).send("Bütçe kalemleri yüklenirken hata oluştu");
     }
   });
 
-  app.get("/api/budget-items/:id", requireSubscriber, async (req, res) => {
+  app.get("/api/budget-items/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const item = await storage.getBudgetItem(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const item = await storage.getBudgetItem(req.params.id as string, scopeProjectIds);
       if (!item) {
         return res.status(404).send("Bütçe kalemi bulunamadı");
       }
@@ -1476,10 +1759,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/budget-items", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/budget-items", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertBudgetItemSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye bütçe kalemi ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye bütçe kalemi ekleyemezsiniz.");
+        }
+      }
       
       // Demo kullanıcılar için bütçe kalemi limiti kontrolü (proje başına)
       if (user.role === "demo") {
@@ -1500,10 +1792,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/budget-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/budget-items/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertBudgetItemSchema.partial().parse(req.body);
-      const item = await storage.updateBudgetItem(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye bütçe kalemi taşıyamazsınız.");
+      }
+      const item = await storage.updateBudgetItem(req.params.id as string, validatedData, scopeProjectIds);
       if (!item) {
         return res.status(404).send("Bütçe kalemi bulunamadı");
       }
@@ -1516,9 +1817,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/budget-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/budget-items/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteBudgetItem(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const success = await storage.deleteBudgetItem(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Bütçe kalemi bulunamadı");
       }
@@ -1529,18 +1836,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Contract routes
-  app.get("/api/contracts", requireSubscriber, async (req, res) => {
+  app.get("/api/contracts", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const contracts = await storage.getContracts();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const contracts = await storage.getContracts(scopeProjectIds);
       res.json(contracts);
     } catch (error) {
       res.status(500).send("Sözleşmeler yüklenirken hata oluştu");
     }
   });
 
-  app.get("/api/contracts/:id", requireSubscriber, async (req, res) => {
+  app.get("/api/contracts/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const contract = await storage.getContract(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const contract = await storage.getContract(req.params.id as string, scopeProjectIds);
       if (!contract) {
         return res.status(404).send("Sözleşme bulunamadı");
       }
@@ -1550,9 +1869,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/contracts", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/contracts", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       
       // Demo kullanıcılar için sözleşme limiti kontrolü
       if (user.role === "demo") {
@@ -1564,6 +1884,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const validatedData = insertContractSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye sözleşme ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye sözleşme ekleyemezsiniz.");
+        }
+      }
+
       const contract = await storage.createContract(validatedData);
       res.status(201).json(contract);
     } catch (error: any) {
@@ -1576,10 +1905,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/contracts/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/contracts/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertContractSchema.partial().parse(req.body);
-      const contract = await storage.updateContract(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye sözleşme taşıyamazsınız.");
+      }
+      const contract = await storage.updateContract(req.params.id as string, validatedData, scopeProjectIds);
       if (!contract) {
         return res.status(404).send("Sözleşme bulunamadı");
       }
@@ -1592,9 +1930,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/contracts/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/contracts/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteContract(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const success = await storage.deleteContract(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Sözleşme bulunamadı");
       }
@@ -1605,8 +1949,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Contract Line Item routes
-  app.get("/api/contracts/:contractId/line-items", requireSubscriber, async (req, res) => {
+  // Not: contract line item'ların kendi projectId'si yok; erişim kontrolü üst sözleşme
+  // kaydı üzerinden yapılır (getContract ile organizasyon kapsamına alınır).
+  app.get("/api/contracts/:contractId/line-items", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const contract = await storage.getContract(req.params.contractId as string, scopeProjectIds);
+      if (!contract) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
       const items = await storage.getContractLineItems(req.params.contractId as string);
       res.json(items);
     } catch (error) {
@@ -1614,8 +1970,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.post("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const contract = await storage.getContract(req.params.contractId as string, scopeProjectIds);
+      if (!contract) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
       const validatedData = insertContractLineItemSchema.parse({
         ...req.body,
         contractId: req.params.contractId as string
@@ -1630,12 +1996,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertContractLineItemSchema.partial().parse(req.body);
       const item = await storage.updateContractLineItem(req.params.id as string, validatedData);
       if (!item) {
         return res.status(404).send("İş kalemi bulunamadı");
+      }
+      if (scopeProjectIds) {
+        const parentContract = await storage.getContract(item.contractId, scopeProjectIds);
+        if (!parentContract) {
+          return res.status(404).send("İş kalemi bulunamadı");
+        }
       }
       res.json(item);
     } catch (error: any) {
@@ -1646,7 +2024,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/contract-line-items/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
       const success = await storage.deleteContractLineItem(req.params.id as string);
       if (!success) {
@@ -1658,8 +2036,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/contracts/:contractId/line-items", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const contract = await storage.getContract(req.params.contractId as string, scopeProjectIds);
+      if (!contract) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
       await storage.deleteContractLineItemsByContract(req.params.contractId as string);
       res.sendStatus(204);
     } catch (error) {
@@ -1668,23 +2056,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Custom Types routes
-  app.get("/api/custom-types", requireSubscriber, async (req, res) => {
+  app.get("/api/custom-types", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const types = await storage.getCustomTypes();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      const types = await storage.getCustomTypes(user.role === "subscriber" ? organizationId : null);
       res.json(types);
     } catch (error) {
       res.status(500).send("Özel türler yüklenirken hata oluştu");
     }
   });
 
-  app.post("/api/custom-types", requireSubscriber, async (req, res) => {
+  app.post("/api/custom-types", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertCustomTypeSchema.parse(req.body);
-      const existing = await storage.getCustomTypesByCategory(validatedData.category);
+      const scopeOrgId = user.role === "subscriber" ? organizationId : null;
+      const existing = await storage.getCustomTypesByCategory(validatedData.category, scopeOrgId);
       if (existing.some(t => t.value === validatedData.value)) {
         return res.status(409).json({ message: "Bu tür zaten mevcut" });
       }
-      const customType = await storage.createCustomType(validatedData);
+      const customType = await storage.createCustomType({
+        ...validatedData,
+        organizationId: user.role === "subscriber" ? organizationId : null,
+      });
       res.status(201).json(customType);
     } catch (error: any) {
       if (error instanceof ZodError) {
@@ -1695,18 +2091,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Payment Plan routes
-  app.get("/api/payment-plans", requireSubscriber, async (req, res) => {
+  app.get("/api/payment-plans", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const plans = await storage.getPaymentPlans();
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const plans = await storage.getPaymentPlans(scopeProjectIds);
       res.json(plans);
     } catch (error) {
       res.status(500).send("Ödeme planları yüklenirken hata oluştu");
     }
   });
 
-  app.get("/api/payment-plans/:id", requireSubscriber, async (req, res) => {
+  app.get("/api/payment-plans/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const plan = await storage.getPaymentPlan(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const plan = await storage.getPaymentPlan(req.params.id as string, scopeProjectIds);
       if (!plan) {
         return res.status(404).send("Ödeme planı bulunamadı");
       }
@@ -1716,10 +2124,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/payment-plans", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/payment-plans", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertPaymentPlanSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye ödeme planı ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye ödeme planı ekleyemezsiniz.");
+        }
+      }
       
       // Demo kullanıcılar için ödeme planı limiti kontrolü
       if (user.role === "demo") {
@@ -1740,10 +2157,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertPaymentPlanSchema.partial().parse(req.body);
-      const plan = await storage.updatePaymentPlan(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye ödeme planı taşıyamazsınız.");
+      }
+      const plan = await storage.updatePaymentPlan(req.params.id as string, validatedData, scopeProjectIds);
       if (!plan) {
         return res.status(404).send("Ödeme planı bulunamadı");
       }
@@ -1756,9 +2182,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/payment-plans/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deletePaymentPlan(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const success = await storage.deletePaymentPlan(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Ödeme planı bulunamadı");
       }
@@ -1769,19 +2201,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Document routes
-  app.get("/api/documents", requireSubscriber, async (req, res) => {
+  app.get("/api/documents", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const projectId = req.query.projectId as string | undefined;
-      const docs = await storage.getDocuments(projectId);
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const docs = await storage.getDocuments(projectId, scopeProjectIds);
       res.json(docs);
     } catch (error) {
       res.status(500).send("Dökümanlar yüklenirken hata oluştu");
     }
   });
 
-  app.get("/api/documents/:id", requireSubscriber, async (req, res) => {
+  app.get("/api/documents/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const doc = await storage.getDocument(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const doc = await storage.getDocument(req.params.id as string, scopeProjectIds);
       if (!doc) {
         return res.status(404).send("Döküman bulunamadı");
       }
@@ -1791,10 +2235,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/documents", requireSubscriber, requireDemoLimitedWrite, async (req, res) => {
+  app.post("/api/documents", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
+      const organizationId = (req as any).organizationId;
       const validatedData = insertDocumentSchema.parse(req.body);
+
+      // Subscriber kendi organizasyonuna ait olmayan bir projeye döküman ekleyemez
+      if (user.role === "subscriber" && organizationId) {
+        const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+        if (!scopeProjectIds.includes(validatedData.projectId)) {
+          return res.status(403).send("Bu projeye döküman ekleyemezsiniz.");
+        }
+      }
       
       // Demo kullanıcılar için döküman limiti kontrolü
       if (user.role === "demo") {
@@ -1815,10 +2268,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/documents/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.patch("/api/documents/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
       const validatedData = insertDocumentSchema.partial().parse(req.body);
-      const doc = await storage.updateDocument(req.params.id as string, validatedData);
+      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+        return res.status(403).send("Bu projeye döküman taşıyamazsınız.");
+      }
+      const doc = await storage.updateDocument(req.params.id as string, validatedData, scopeProjectIds);
       if (!doc) {
         return res.status(404).send("Döküman bulunamadı");
       }
@@ -1831,9 +2293,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/documents/:id", requireSubscriber, requireWriteAccess, async (req, res) => {
+  app.delete("/api/documents/:id", requireSubscriber, requireWriteAccess, attachOrganizationScope, async (req, res) => {
     try {
-      const success = await storage.deleteDocument(req.params.id as string);
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      let scopeProjectIds: string[] | undefined;
+      if (user.role === "subscriber" && organizationId) {
+        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
+      }
+      const success = await storage.deleteDocument(req.params.id as string, scopeProjectIds);
       if (!success) {
         return res.status(404).send("Döküman bulunamadı");
       }
