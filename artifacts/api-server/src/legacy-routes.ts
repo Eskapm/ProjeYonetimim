@@ -603,9 +603,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const organizationId = (req as any).organizationId;
       const validatedData = insertTransactionSchema.partial().parse(req.body);
 
-      // Subscriber: sadece kendi organizasyonuna ait projelerin işlemlerine erişebilir
+      // Organizasyon üyesi için: sadece kendi organizasyonuna ait projelerin işlemlerine erişebilir
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
 
@@ -615,7 +615,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).send("İşlem bulunamadı");
       }
 
-      // Subscriber işlemi başka bir organizasyonun projesine taşıyamaz
+      // Kullanıcı işlemi başka bir organizasyonun projesine taşıyamaz
       if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
         return res.status(403).send("Bu projeye işlem atayamazsınız.");
       }
@@ -807,8 +807,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const organizationId = (req as any).organizationId;
       const validatedData = insertSiteDiarySchema.parse(req.body);
 
-      // Subscriber kendi organizasyonuna ait olmayan bir projeye şantiye defteri ekleyemez
-      if (user.role === "subscriber" && organizationId) {
+      // Organizasyon üyesi kendi organizasyonuna ait olmayan bir projeye şantiye defteri ekleyemez
+      if (organizationId) {
         const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
         if (!scopeProjectIds.includes(validatedData.projectId)) {
           return res.status(403).send("Bu projeye şantiye defteri ekleyemezsiniz.");
@@ -859,11 +859,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
       const validatedData = insertSiteDiarySchema.partial().parse(req.body);
-      if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
+      if (scopeProjectIds && validatedData.projectId !== undefined && !scopeProjectIds.includes(validatedData.projectId ?? "")) {
         return res.status(403).send("Bu projeye şantiye defterini taşıyamazsınız.");
       }
       const entry = await storage.updateSiteDiaryEntry(req.params.id as string, validatedData, scopeProjectIds);
@@ -946,8 +946,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const organizationId = (req as any).organizationId;
       const validatedData = insertTimesheetSchema.parse(req.body);
 
-      // Subscriber kendi organizasyonuna ait olmayan bir projeye puantaj ekleyemez
-      if (user.role === "subscriber" && organizationId) {
+      // Organizasyon üyesi kendi organizasyonuna ait olmayan bir projeye puantaj ekleyemez
+      if (organizationId) {
         const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
         if (!scopeProjectIds.includes(validatedData.projectId)) {
           return res.status(403).send("Bu projeye puantaj ekleyemezsiniz.");
@@ -983,7 +983,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
 
@@ -1090,8 +1090,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const organizationId = (req as any).organizationId;
       const validatedData = insertInvoiceSchema.parse(req.body);
 
-      // Subscriber kendi organizasyonuna ait olmayan bir proje/müşteri/taşerona fatura ekleyemez
-      if (user.role === "subscriber" && organizationId) {
+      // Organizasyon üyesi kendi organizasyonuna ait olmayan bir proje/müşteri/taşerona fatura ekleyemez
+      if (organizationId) {
         const scope = await storage.getInvoiceScopeForOrganization(organizationId);
         if (validatedData.projectId && !scope.projectIds.includes(validatedData.projectId)) {
           return res.status(403).send("Bu projeye fatura ekleyemezsiniz.");
@@ -1168,7 +1168,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scope: { projectIds: string[]; customerIds: string[]; subcontractorIds: string[] } | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scope = await storage.getInvoiceScopeForOrganization(organizationId);
       }
       const validatedData = insertInvoiceSchema.partial().parse(req.body);
@@ -1400,8 +1400,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const validatedData = insertProgressPaymentSchema.parse(req.body);
 
-      // Subscriber kendi organizasyonuna ait olmayan bir projeye hakediş ekleyemez
-      if (user.role === "subscriber" && organizationId) {
+      // Organizasyon üyesi kendi organizasyonuna ait olmayan bir projeye hakediş ekleyemez
+      if (organizationId) {
         const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
         if (!scopeProjectIds.includes(validatedData.projectId)) {
           return res.status(403).send("Bu projeye hakediş ekleyemezsiniz.");
@@ -1434,7 +1434,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
       const validatedData = insertProgressPaymentSchema.partial().parse(req.body);
@@ -1765,8 +1765,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const organizationId = (req as any).organizationId;
       const validatedData = insertBudgetItemSchema.parse(req.body);
 
-      // Subscriber kendi organizasyonuna ait olmayan bir projeye bütçe kalemi ekleyemez
-      if (user.role === "subscriber" && organizationId) {
+      // Organizasyon üyesi kendi organizasyonuna ait olmayan bir projeye bütçe kalemi ekleyemez
+      if (organizationId) {
         const scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
         if (!scopeProjectIds.includes(validatedData.projectId)) {
           return res.status(403).send("Bu projeye bütçe kalemi ekleyemezsiniz.");
@@ -1797,7 +1797,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
+      if (organizationId) {
         scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
       }
       const validatedData = insertBudgetItemSchema.partial().parse(req.body);
