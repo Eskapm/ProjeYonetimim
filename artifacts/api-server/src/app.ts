@@ -31,11 +31,16 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:5173,ht
   .map((o) => o.trim())
   .filter(Boolean);
 
+// Replit preview/dev domain'leri için regex (*.replit.dev, *.picard.replit.dev)
+const replitOriginPattern = /^https?:\/\/[a-zA-Z0-9-]+(\.picard)?\.replit\.dev(:\d+)?$/;
+
 app.use(cors({
   origin: (origin, callback) => {
     // origin yoksa (mobil app, curl, server-to-server) izin ver
     if (!origin) return callback(null, true);
     if (allowedOrigins.includes(origin)) return callback(null, true);
+    // Replit geliştirme ortamı domain'lerine izin ver
+    if (replitOriginPattern.test(origin)) return callback(null, true);
     callback(new Error(`CORS: ${origin} adresine izin verilmiyor`));
   },
   credentials: true,
