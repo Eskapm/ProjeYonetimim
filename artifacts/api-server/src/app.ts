@@ -31,8 +31,8 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:5173,ht
   .map((o) => o.trim())
   .filter(Boolean);
 
-// Replit preview/dev domain'leri için regex (*.replit.dev, *.picard.replit.dev)
-const replitOriginPattern = /^https?:\/\/[a-zA-Z0-9-]+(\.picard)?\.replit\.dev(:\d+)?$/;
+// Replit preview/dev domain'leri için regex (*.replit.dev, *.picard.replit.dev, *.expo.picard.replit.dev vb.)
+const replitOriginPattern = /^https?:\/\/([a-zA-Z0-9-]+\.)+replit\.dev(:\d+)?$/;
 
 app.use(cors({
   origin: (origin, callback) => {
