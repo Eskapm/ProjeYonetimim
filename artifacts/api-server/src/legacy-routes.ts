@@ -392,6 +392,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/customers/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
+    try {
+      const customer = await storage.getCustomer(req.params.id as string, (req as any).organizationId);
+      if (!customer) {
+        return res.status(404).send("Müşteri bulunamadı");
+      }
+      res.json(customer);
+    } catch (error) {
+      res.status(500).send("Müşteri yüklenirken hata oluştu");
+    }
+  });
+
   app.post("/api/customers", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
@@ -452,6 +464,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(subcontractors);
     } catch (error) {
       res.status(500).send("Taşeronlar yüklenirken hata oluştu");
+    }
+  });
+
+  app.get("/api/subcontractors/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
+    try {
+      const subcontractor = await storage.getSubcontractor(req.params.id as string, (req as any).organizationId);
+      if (!subcontractor) {
+        return res.status(404).send("Taşeron bulunamadı");
+      }
+      res.json(subcontractor);
+    } catch (error) {
+      res.status(500).send("Taşeron yüklenirken hata oluştu");
     }
   });
 
