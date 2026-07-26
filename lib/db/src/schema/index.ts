@@ -804,12 +804,16 @@ export const organizationMembers = pgTable("organization_members", {
   organizationId: varchar("organization_id").notNull(),
   userId: varchar("user_id").notNull(),
   role: text("role").notNull().default("field_staff"), // owner, project_manager, site_supervisor, accountant, field_staff
+  // null = tüm projelere yazabilir (sahip/admin davranışı); dizi = yalnızca belirtilen projelere yazabilir
+  allowedProjectIds: jsonb("allowed_project_ids").$type<string[] | null>().default(null),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const insertOrganizationMemberSchema = createInsertSchema(organizationMembers).omit({
   id: true,
   createdAt: true,
+}).extend({
+  allowedProjectIds: z.array(z.string()).nullable().optional(),
 });
 
 export type InsertOrganizationMember = z.infer<typeof insertOrganizationMemberSchema>;
