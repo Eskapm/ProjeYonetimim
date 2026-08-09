@@ -259,6 +259,34 @@ async function updateProgressPaymentFromLinkedTransactions(progressPaymentId: st
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // ── GEÇİCİ: Admin şifre sıfırlama (production acil durum) ──────────────────
+  // Bu endpoint production'da admin şifresini sıfırlamak için eklenmiştir.
+  // Kullanıldıktan sonra kaldırılacak.
+  app.post("/api/_admin-reset", async (req: any, res: any) => {
+    const { token, password } = req.body as { token: string; password: string };
+    if (token !== "eska-yapi-admin-reset-2026") {
+      return res.status(403).json({ error: "Geçersiz token" });
+    }
+    if (!password || password.length < 6) {
+      return res.status(400).json({ error: "Şifre çok kısa" });
+    }
+    try {
+      const { scrypt: scryptFn, randomBytes: rb } = await import("crypto");
+      const { promisify } = await import("util");
+      const scryptAsync = promisify(scryptFn);
+      const salt = rb(16).toString("hex");
+      const buf = (await scryptAsync(password, salt, 64)) as Buffer;
+      const hashed = `${buf.toString("hex")}.${salt}`;
+      const adminUser = await storage.getUserByUsername("admin");
+      if (!adminUser) return res.status(404).json({ error: "Admin bulunamadı" });
+      await storage.updateUserPassword(adminUser.id, hashed);
+      res.json({ ok: true, message: "Admin şifresi güncellendi" });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+  // ───────────────────────────────────────────────────────────────────────────
+
   // Setup authentication routes: /api/register, /api/login, /api/logout, /api/user
   setupAuth(app);
 
