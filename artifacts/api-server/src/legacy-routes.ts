@@ -3,14 +3,16 @@ import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertProjectSchema, insertCustomerSchema, insertCustomerBaseSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions, insertCustomTypeSchema } from "@workspace/db";
+import { db, progressPayments, progressPaymentLineItems, insertProjectSchema, insertCustomerSchema, insertCustomerBaseSchema, insertSubcontractorSchema, insertTransactionSchema, insertSiteDiarySchema, insertTimesheetSchema, insertInvoiceSchema, insertProgressPaymentSchema, insertProgressPaymentLineItemSchema, insertTaskSchema, insertBudgetItemSchema, insertContractSchema, insertContractLineItemSchema, insertPaymentPlanSchema, insertDocumentSchema, insertOrganizationSchema, insertOrganizationMemberSchema, insertInvitationSchema, defaultRolePermissions, insertCustomTypeSchema } from "@workspace/db";
 import { ZodError } from "zod";
+import { eq } from "drizzle-orm";
 import { sendInvitationEmail } from "./email";
 import { nanoid } from "nanoid";
 import { DEMO_LIMITS, getDemoLimitMessage, type DemoLimitKey } from "./shared/demoLimits";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { createHmac, timingSafeEqual } from "crypto";
 
 const uploadDir = path.join(process.cwd(), "uploads");
 if (!fs.existsSync(uploadDir)) {
@@ -32,6 +34,74 @@ const upload = multer({
   storage: fileStorage,
   limits: { fileSize: 50 * 1024 * 1024 },
 });
+
+function signUploadReference(filename: string, organizationId: string): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new Error("SESSION_SECRET is required for uploaded files");
+  return createHmac("sha256", secret)
+    .update(`${organizationId}:${filename}`)
+    .digest("hex");
+}
+
+function parseUploadReference(fileUrl: string): {
+  filename: string;
+  organizationId: string;
+  valid: boolean;
+} | null {
+  try {
+    const parsed = new URL(fileUrl, "http://local");
+    if (!parsed.pathname.startsWith("/uploads/")) return null;
+    const filename = path.basename(parsed.pathname);
+    const organizationId = parsed.searchParams.get("owner") ?? "";
+    const signature = parsed.searchParams.get("sig") ?? "";
+    if (!filename || !organizationId || !signature) return null;
+    const expected = signUploadReference(filename, organizationId);
+    const actualBuffer = Buffer.from(signature, "hex");
+    const expectedBuffer = Buffer.from(expected, "hex");
+    return {
+      filename,
+      organizationId,
+      valid:
+        actualBuffer.length === expectedBuffer.length &&
+        timingSafeEqual(actualBuffer, expectedBuffer),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isAuthorizedUploadReference(fileUrl: string, organizationId?: string | null): boolean {
+  const reference = parseUploadReference(fileUrl);
+  if (!reference?.valid) return false;
+  return !organizationId || reference.organizationId === organizationId;
+}
+
+function isLegacyUploadReference(fileUrl: string): boolean {
+  try {
+    const parsed = new URL(fileUrl, "http://local");
+    return parsed.pathname.startsWith("/uploads/") && !parsed.searchParams.has("sig");
+  } catch {
+    return false;
+  }
+}
+
+function isExternalDocumentUrl(fileUrl: string): boolean {
+  try {
+    const parsed = new URL(fileUrl);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function isAuthorizedDocumentFileReference(fileUrl: string, organizationId?: string | null): boolean {
+  return isExternalDocumentUrl(fileUrl) || isAuthorizedUploadReference(fileUrl, organizationId);
+}
+
+function createUploadReference(filename: string, organizationId: string): string {
+  const signature = signUploadReference(filename, organizationId);
+  return `/uploads/${filename}?owner=${encodeURIComponent(organizationId)}&sig=${signature}`;
+}
 
 // Authentication middleware - Giriş yapmayan kullanıcıları engeller
 function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -259,39 +329,8 @@ async function updateProgressPaymentFromLinkedTransactions(progressPaymentId: st
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // ── GEÇİCİ: Admin şifre sıfırlama (production acil durum) ──────────────────
-  // Bu endpoint production'da admin şifresini sıfırlamak için eklenmiştir.
-  // Kullanıldıktan sonra kaldırılacak.
-  app.post("/api/_admin-reset", async (req: any, res: any) => {
-    const { token, password } = req.body as { token: string; password: string };
-    if (token !== "eska-yapi-admin-reset-2026") {
-      return res.status(403).json({ error: "Geçersiz token" });
-    }
-    if (!password || password.length < 6) {
-      return res.status(400).json({ error: "Şifre çok kısa" });
-    }
-    try {
-      const { scrypt: scryptFn, randomBytes: rb } = await import("crypto");
-      const { promisify } = await import("util");
-      const scryptAsync = promisify(scryptFn);
-      const salt = rb(16).toString("hex");
-      const buf = (await scryptAsync(password, salt, 64)) as Buffer;
-      const hashed = `${buf.toString("hex")}.${salt}`;
-      const adminUser = await storage.getUserByUsername("admin");
-      if (!adminUser) return res.status(404).json({ error: "Admin bulunamadı" });
-      await storage.updateUserPassword(adminUser.id, hashed);
-      res.json({ ok: true, message: "Admin şifresi güncellendi" });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-  // ───────────────────────────────────────────────────────────────────────────
-
   // Setup authentication routes: /api/register, /api/login, /api/logout, /api/user
   setupAuth(app);
-
-  // Serve uploaded files statically
-  app.use("/uploads", express.static(uploadDir));
 
   // ─── Destek Modu (Support Mode) ───────────────────────────────────────────
   // Admin varsayılan olarak kendi org'una kısıtlıdır.
@@ -323,12 +362,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ──────────────────────────────────────────────────────────────────────────
 
   // File upload endpoint
-  app.post("/api/upload", requireAuth, upload.single("file"), (req, res) => {
+  app.post("/api/upload", requireSubscriber, requireWriteAccess, attachOrganizationScope, upload.single("file"), (req, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "Dosya yüklenmedi" });
       }
-      const fileUrl = `/uploads/${req.file.filename}`;
+      const organizationId = (req as any).organizationId as string | null;
+      if (!organizationId) {
+        fs.unlinkSync(req.file.path);
+        return res.status(403).json({ error: "Dosya yüklemek için organizasyon kapsamı gerekli" });
+      }
+      const fileUrl = createUploadReference(req.file.filename, organizationId);
       res.json({
         fileUrl,
         fileName: req.file.originalname,
@@ -909,10 +953,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
-      let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
-        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
-      }
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
       const entries = await storage.getSiteDiaryEntries(scopeProjectIds);
       res.json(entries);
     } catch (error) {
@@ -1023,10 +1066,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
-      let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
-        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
-      }
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
       const timesheets = await storage.getTimesheets(scopeProjectIds);
       res.json(timesheets);
     } catch (error) {
@@ -1502,8 +1544,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Hakediş için önceki kümülatif miktarları getir (birim fiyatlı)
-  app.get("/api/progress-payments/previous-quantities/:contractId", requireSubscriber, async (req, res) => {
+  app.get("/api/progress-payments/previous-quantities/:contractId", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
+      const organizationId = (req as any).organizationId as string | null;
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
+      const contract = await storage.getContract(req.params.contractId as string, scopeProjectIds);
+      if (!contract) {
+        return res.status(404).send("Sözleşme bulunamadı");
+      }
       const payments = await storage.getProgressPaymentsByContract(req.params.contractId as string);
       const previousQuantities: Record<string, string> = {};
       
@@ -1537,7 +1587,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      const validatedData = insertProgressPaymentSchema.parse(req.body);
+      const rawLineItems = Array.isArray(req.body.lineItems) ? req.body.lineItems : null;
+      const { lineItems: _lineItems, ...paymentBody } = req.body;
+      const validatedData = insertProgressPaymentSchema.parse(paymentBody);
 
       // Organizasyon üyesi yazma kapsamındaki projelere hakediş ekleyebilir
       if (organizationId) {
@@ -1547,7 +1599,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      const payment = await storage.createProgressPayment(validatedData);
+      const payment = rawLineItems
+        ? await db.transaction(async (tx) => {
+            const [created] = await tx.insert(progressPayments).values(validatedData).returning();
+            for (const rawItem of rawLineItems) {
+              const item = insertProgressPaymentLineItemSchema.parse({
+                ...rawItem,
+                progressPaymentId: created.id,
+              });
+              await tx.insert(progressPaymentLineItems).values(item);
+            }
+            return created;
+          })
+        : await storage.createProgressPayment(validatedData);
       
       // Seçilen transaction'ların progressPaymentId'sini güncelle
       if (payment && validatedData.transactionIds && Array.isArray(validatedData.transactionIds)) {
@@ -1577,15 +1641,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const writableIds = await getWritableProjectIds(user, organizationId);
         scopeProjectIds = writableIds ?? undefined;
       }
-      const validatedData = insertProgressPaymentSchema.partial().parse(req.body);
+      const rawLineItems = Array.isArray(req.body.lineItems) ? req.body.lineItems : null;
+      const { lineItems: _lineItems, ...paymentBody } = req.body;
+      const validatedData = insertProgressPaymentSchema.partial().parse(paymentBody);
       if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
         return res.status(403).send("Bu projeye hakediş taşıyamazsınız.");
       }
       
+      const oldPayment = await storage.getProgressPayment(req.params.id as string, scopeProjectIds);
+      if (!oldPayment) {
+        return res.status(404).send("Hakediş bulunamadı");
+      }
+
+      let payment;
+      if (rawLineItems) {
+        payment = await db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(progressPayments)
+            .set(validatedData)
+            .where(eq(progressPayments.id, req.params.id as string))
+            .returning();
+          if (!updated) throw new Error("Hakediş bulunamadı");
+          await tx
+            .delete(progressPaymentLineItems)
+            .where(eq(progressPaymentLineItems.progressPaymentId, req.params.id as string));
+          for (const rawItem of rawLineItems) {
+            const item = insertProgressPaymentLineItemSchema.parse({
+              ...rawItem,
+              progressPaymentId: req.params.id as string,
+            });
+            await tx.insert(progressPaymentLineItems).values(item);
+          }
+          return updated;
+        });
+      }
+
       // Eğer transactionIds değişiyorsa, eski ve yeni ID'leri karşılaştır
       if (validatedData.transactionIds && Array.isArray(validatedData.transactionIds)) {
-        const oldPayment = await storage.getProgressPayment(req.params.id as string, scopeProjectIds);
-        
         if (oldPayment && oldPayment.transactionIds && Array.isArray(oldPayment.transactionIds)) {
           const oldIds = oldPayment.transactionIds as string[];
           const newIds = validatedData.transactionIds as string[];
@@ -1610,7 +1702,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      const payment = await storage.updateProgressPayment(req.params.id as string, validatedData, scopeProjectIds);
+      payment ??= await storage.updateProgressPayment(req.params.id as string, validatedData, scopeProjectIds);
       if (!payment) {
         return res.status(404).send("Hakediş bulunamadı");
       }
@@ -1768,12 +1860,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Not: line item'ların kendi projectId'si yok; erişim üst hakediş kaydı üzerinden kontrol edilir.
   app.get("/api/progress-payments/:paymentId/line-items", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const user = req.user as any;
       const organizationId = (req as any).organizationId;
-      let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
-        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
-      }
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
       const payment = await storage.getProgressPayment(req.params.paymentId as string, scopeProjectIds);
       if (!payment) {
         return res.status(404).send("Hakediş bulunamadı");
@@ -2357,13 +2447,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Document routes
   app.get("/api/documents", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const user = req.user as any;
       const organizationId = (req as any).organizationId;
       const projectId = req.query.projectId as string | undefined;
-      let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
-        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
-      }
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
       const docs = await storage.getDocuments(projectId, scopeProjectIds);
       res.json(docs);
     } catch (error) {
@@ -2373,12 +2461,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/documents/:id", requireSubscriber, attachOrganizationScope, async (req, res) => {
     try {
-      const user = req.user as any;
       const organizationId = (req as any).organizationId;
-      let scopeProjectIds: string[] | undefined;
-      if (user.role === "subscriber" && organizationId) {
-        scopeProjectIds = await storage.getProjectIdsForOrganization(organizationId);
-      }
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
       const doc = await storage.getDocument(req.params.id as string, scopeProjectIds);
       if (!doc) {
         return res.status(404).send("Döküman bulunamadı");
@@ -2389,11 +2475,61 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/documents/:id/download", requireSubscriber, attachOrganizationScope, async (req, res) => {
+    try {
+      const user = req.user as any;
+      const organizationId = (req as any).organizationId;
+      const scopeProjectIds = organizationId
+        ? await storage.getProjectIdsForOrganization(organizationId)
+        : undefined;
+      const doc = await storage.getDocument(req.params.id as string, scopeProjectIds);
+      if (!doc?.fileUrl) {
+        return res.status(404).send("Döküman bulunamadı");
+      }
+
+      if (isExternalDocumentUrl(doc.fileUrl)) {
+        res.setHeader("Referrer-Policy", "no-referrer");
+        return res.redirect(302, doc.fileUrl);
+      }
+
+      let storedName: string;
+      const reference = parseUploadReference(doc.fileUrl);
+      if (reference?.valid && (!organizationId || reference.organizationId === organizationId)) {
+        storedName = reference.filename;
+      } else if (isLegacyUploadReference(doc.fileUrl)) {
+        storedName = path.basename(new URL(doc.fileUrl, "http://local").pathname);
+        if (organizationId) {
+          await storage.updateDocument(
+            doc.id,
+            { fileUrl: createUploadReference(storedName, organizationId) },
+            scopeProjectIds,
+          );
+        }
+      } else {
+        return res.status(404).send("Döküman bulunamadı");
+      }
+      const filePath = path.join(uploadDir, storedName);
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).send("Döküman dosyası bulunamadı");
+      }
+
+      const extension = path.extname(storedName);
+      const downloadName = `${doc.name || "dokuman"}${extension}`;
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.download(filePath, downloadName);
+    } catch {
+      res.status(500).send("Döküman indirilirken hata oluştu");
+    }
+  });
+
   app.post("/api/documents", requireSubscriber, requireDemoLimitedWrite, attachOrganizationScope, async (req, res) => {
     try {
       const user = req.user as any;
       const organizationId = (req as any).organizationId;
       const validatedData = insertDocumentSchema.parse(req.body);
+      if (!isAuthorizedDocumentFileReference(validatedData.fileUrl, organizationId)) {
+        return res.status(400).send("Geçersiz veya başka organizasyona ait dosya");
+      }
 
       // Üye yazma kapsamındaki projelere döküman ekleyebilir
       if (organizationId) {
@@ -2432,6 +2568,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         scopeProjectIds = writableIds ?? undefined;
       }
       const validatedData = insertDocumentSchema.partial().parse(req.body);
+      if (validatedData.fileUrl && !isAuthorizedDocumentFileReference(validatedData.fileUrl, organizationId)) {
+        const existing = await storage.getDocument(req.params.id as string, scopeProjectIds);
+        if (!existing || validatedData.fileUrl !== existing.fileUrl || !isLegacyUploadReference(existing.fileUrl)) {
+          return res.status(400).send("Geçersiz veya başka organizasyona ait dosya");
+        }
+        if (organizationId) {
+          const filename = path.basename(new URL(existing.fileUrl, "http://local").pathname);
+          validatedData.fileUrl = createUploadReference(filename, organizationId);
+        }
+      }
       if (scopeProjectIds && validatedData.projectId && !scopeProjectIds.includes(validatedData.projectId)) {
         return res.status(403).send("Bu projeye döküman taşıyamazsınız.");
       }

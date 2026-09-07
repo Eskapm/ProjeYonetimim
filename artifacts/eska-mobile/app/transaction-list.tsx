@@ -21,7 +21,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { useProjectContext } from "@/context/ProjectContext";
 import { useColors } from "@/hooks/useColors";
 import { api } from "@/lib/api";
-import { Customer, ProgressPayment, Subcontractor, Transaction } from "@/lib/types";
+import { Customer, CustomType, ProgressPayment, Subcontractor, Transaction } from "@/lib/types";
 
 const EMPTY: Partial<Transaction> = {
   type: "Gider",
@@ -103,6 +103,7 @@ export default function TransactionsScreen() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [form, setForm] = useState<Partial<Transaction>>(EMPTY);
+  const [newCustomType, setNewCustomType] = useState("");
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["transactions"],
@@ -120,6 +121,24 @@ export default function TransactionsScreen() {
     queryKey: ["progress-payments"],
     queryFn: () => api.get<ProgressPayment[]>("/progress-payments"),
   });
+  const { data: customTypes } = useQuery({
+    queryKey: ["custom-types"],
+    queryFn: () => api.get<CustomType[]>("/custom-types"),
+  });
+  const incomeKindOptions = [
+    ...INCOME_KIND_OPTIONS,
+    ...(customTypes ?? [])
+      .filter((item) => item.category === "incomeKind")
+      .filter((item) => !INCOME_KIND_OPTIONS.some((option) => option.value === item.value))
+      .map((item) => ({ label: item.value, value: item.value })),
+  ];
+  const expenseKindOptions = [
+    ...EXPENSE_KIND_OPTIONS,
+    ...(customTypes ?? [])
+      .filter((item) => item.category === "expenseKind")
+      .filter((item) => !EXPENSE_KIND_OPTIONS.some((option) => option.value === item.value))
+      .map((item) => ({ label: item.value, value: item.value })),
+  ];
   const projectFilterOptions = [
     { label: "Tüm Projeler", value: "" },
     ...(ctxProjects ?? []).map((p) => ({ label: p.name, value: String(p.id) })),
@@ -143,6 +162,19 @@ export default function TransactionsScreen() {
     mutationFn: (id: string) => api.delete(`/transactions/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["transactions"] }),
     onError: (e: any) => Alert.alert("Hata", e?.message ?? "Silme başarısız."),
+  });
+  const customTypeMutation = useMutation({
+    mutationFn: (body: { category: "incomeKind" | "expenseKind"; value: string }) =>
+      api.post<CustomType>("/custom-types", body),
+    onSuccess: (created) => {
+      qc.invalidateQueries({ queryKey: ["custom-types"] });
+      setForm((current) => ({
+        ...current,
+        [created.category]: created.value,
+      }));
+      setNewCustomType("");
+    },
+    onError: (e: any) => Alert.alert("Hata", e?.message ?? "Özel tür eklenemedi."),
   });
 
   const filtered = (data ?? []).filter(
@@ -310,7 +342,17 @@ export default function TransactionsScreen() {
         {/* Gelir alanları */}
         {form.type === "Gelir" && (
           <>
-            <FieldSelect label="Gelir Türü" value={form.incomeKind ?? ""} options={INCOME_KIND_OPTIONS} onSelect={(v) => setForm({ ...form, incomeKind: v })} required />
+            <FieldSelect label="Gelir Türü" value={form.incomeKind ?? ""} options={incomeKindOptions} onSelect={(v) => setForm({ ...form, incomeKind: v })} required />
+            <View style={styles.customTypeRow}>
+              <FieldInput style={styles.customTypeInput} label="Yeni Gelir Türü" value={newCustomType} onChangeText={setNewCustomType} placeholder="Özel tür adı" />
+              <TouchableOpacity
+                style={[styles.customTypeButton, { backgroundColor: colors.primary }]}
+                disabled={!newCustomType.trim() || customTypeMutation.isPending}
+                onPress={() => customTypeMutation.mutate({ category: "incomeKind", value: newCustomType.trim() })}
+              >
+                <Feather name="plus" size={18} color="#fff" />
+              </TouchableOpacity>
+            </View>
             <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? ""} options={METHOD_OPTIONS} onSelect={(v) => setForm({ ...form, paymentMethod: v })} />
             {form.paymentMethod === "Çek" && (
               <FieldInput label="Çek Vade Tarihi" value={form.checkDueDate ?? ""} onChangeText={(v) => setForm({ ...form, checkDueDate: v })} placeholder="YYYY-MM-DD" />
@@ -361,7 +403,17 @@ export default function TransactionsScreen() {
           <>
             <FieldSelect label="İş Grubu" value={form.isGrubu ?? ""} options={IS_GRUBU_OPTIONS} onSelect={(v) => setForm({ ...form, isGrubu: v })} required />
             <FieldSelect label="Rayiç Grubu" value={form.rayicGrubu ?? ""} options={RAYIC_GRUBU_OPTIONS} onSelect={(v) => setForm({ ...form, rayicGrubu: v })} required />
-            <FieldSelect label="Gider Türü" value={form.expenseKind ?? ""} options={EXPENSE_KIND_OPTIONS} onSelect={(v) => setForm({ ...form, expenseKind: v })} />
+            <FieldSelect label="Gider Türü" value={form.expenseKind ?? ""} options={expenseKindOptions} onSelect={(v) => setForm({ ...form, expenseKind: v })} />
+            <View style={styles.customTypeRow}>
+              <FieldInput style={styles.customTypeInput} label="Yeni Gider Türü" value={newCustomType} onChangeText={setNewCustomType} placeholder="Özel tür adı" />
+              <TouchableOpacity
+                style={[styles.customTypeButton, { backgroundColor: colors.primary }]}
+                disabled={!newCustomType.trim() || customTypeMutation.isPending}
+                onPress={() => customTypeMutation.mutate({ category: "expenseKind", value: newCustomType.trim() })}
+              >
+                <Feather name="plus" size={18} color="#fff" />
+              </TouchableOpacity>
+            </View>
             <FieldSelect label="Ödeme Yöntemi" value={form.paymentMethod ?? ""} options={METHOD_OPTIONS} onSelect={(v) => setForm({ ...form, paymentMethod: v })} />
             {form.paymentMethod === "Çek" && (
               <FieldInput label="Çek Vade Tarihi" value={form.checkDueDate ?? ""} onChangeText={(v) => setForm({ ...form, checkDueDate: v })} placeholder="YYYY-MM-DD" />
@@ -388,6 +440,9 @@ export default function TransactionsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  customTypeRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  customTypeInput: { flex: 1 },
+  customTypeButton: { width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   summary: { flexDirection: "row", gap: 8, padding: 16, paddingBottom: 8 },
   summaryCard: { flex: 1, padding: 12, gap: 3 },
   sl: { fontSize: 11, fontWeight: "500" },

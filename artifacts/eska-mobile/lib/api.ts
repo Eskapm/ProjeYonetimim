@@ -13,6 +13,11 @@ const BASE_URL =
     : "");
 const SESSION_KEY = "eska_session_cookie";
 
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 let inMemoryCookie: string | null = null;
 let onSessionExpiredCallback: (() => void) | null = null;
 
@@ -34,6 +39,10 @@ export function registerSessionExpiredHandler(handler: () => void): () => void {
 
 export function triggerSessionExpired(): void {
   onSessionExpiredCallback?.();
+}
+
+export function getSessionHeaders(): Record<string, string> {
+  return inMemoryCookie ? { "X-Auth-Token": inMemoryCookie } : {};
 }
 
 // ---------------------------------------------------------------------------
@@ -201,6 +210,43 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return null as unknown as T;
 }
 
+async function uploadFile<T>(
+  path: string,
+  file: { uri: string; name: string; mimeType?: string | null; file?: Blob | null },
+): Promise<T> {
+  const formData = new FormData();
+  if (Platform.OS === "web" && file.file) {
+    formData.append("file", file.file, file.name);
+  } else {
+    formData.append("file", {
+      uri: file.uri,
+      name: file.name,
+      type: file.mimeType || "application/octet-stream",
+    } as any);
+  }
+
+  const headers: Record<string, string> = {};
+  if (inMemoryCookie) headers["X-Auth-Token"] = inMemoryCookie;
+
+  const res = await fetch(`${BASE_URL}/api${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: formData,
+  });
+
+  if (res.status === 401) {
+    await clearSession();
+    onSessionExpiredCallback?.();
+    throw new SessionExpiredError();
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) =>
@@ -210,4 +256,8 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  upload: <T>(
+    path: string,
+    file: { uri: string; name: string; mimeType?: string | null; file?: Blob | null },
+  ) => uploadFile<T>(path, file),
 };

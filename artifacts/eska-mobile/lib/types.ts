@@ -98,6 +98,13 @@ export interface Transaction {
   createdAt: string;
 }
 
+export interface CustomType {
+  id: string;
+  category: "incomeKind" | "expenseKind" | string;
+  value: string;
+  createdAt?: string;
+}
+
 export interface Invoice {
   id: string;
   invoiceNumber?: string;
@@ -234,6 +241,31 @@ export interface ProgressPayment {
   projectId?: string;
   projectName?: string;
   createdAt: string;
+}
+
+export interface ContractLineItem {
+  id: string;
+  contractId: string;
+  sequenceNo: number;
+  itemName: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  total: string;
+}
+
+export interface ProgressPaymentLineItem {
+  contractLineItemId?: string;
+  sequenceNo: number;
+  itemName: string;
+  unit: string;
+  contractQuantity: string;
+  previousQuantity: string;
+  currentQuantity: string;
+  cumulativeQuantity: string;
+  unitPrice: string;
+  currentTotal: string;
+  cumulativeTotal: string;
 }
 
 export interface PaymentPlan {

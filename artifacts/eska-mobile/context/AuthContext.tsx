@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   api,
   clearSession,
@@ -24,14 +25,16 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
 
   const handleSessionExpired = useCallback(() => {
+    queryClient.clear();
     setUser(null);
     setSessionExpired(true);
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     const unregister = registerSessionExpiredHandler(handleSessionExpired);
@@ -57,18 +60,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Server returns the user in the login response body.
     // _sessionCookie is stripped by api.ts and stored; no extra /user call needed.
     const me = await api.post<User>("/login", { username, password });
+    queryClient.clear();
     setSessionExpired(false);
     setUser(me);
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {
       await api.post("/logout");
     } finally {
       await clearSession();
+      queryClient.clear();
       setUser(null);
     }
-  }, []);
+  }, [queryClient]);
 
   return (
     <AuthContext.Provider value={{ user, isLoading, sessionExpired, login, logout }}>

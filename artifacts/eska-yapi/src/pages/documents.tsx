@@ -479,7 +479,7 @@ export default function Documents() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => window.open(doc.fileUrl, '_blank')}
+                            onClick={() => window.open(`/api/documents/${doc.id}/download`, '_blank')}
                             data-testid={`button-open-doc-${doc.id}`}
                           >
                             <ExternalLink className="h-4 w-4" />
