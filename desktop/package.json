@@ -43,10 +43,10 @@
             "x64"
           ]
         }
-      ],
-      "artifactName": "Eska-Yapi-${target}-${version}.${ext}"
+      ]
     },
     "nsis": {
+      "artifactName": "Eska-Yapi-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
@@ -59,6 +59,9 @@
       ],
       "language": "1055",
       "uninstallDisplayName": "Eska Yapı Proje Yönetimi"
+    },
+    "portable": {
+      "artifactName": "Eska-Yapi-Portable-${version}.${ext}"
     }
   }
 }
