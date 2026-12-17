@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Eska Yapı - Bağlantı Kurulamadı</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: linear-gradient(160deg, #0b5aa8 0%, #0d6dc5 55%, #093d75 100%);
+        color: #ffffff;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 460px;
+        background: rgba(255, 255, 255, 0.98);
+        color: #0f172a;
+        border-radius: 16px;
+        padding: 36px 32px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+        text-align: center;
+      }
+      .badge {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: #e0f0ff;
+        color: #0b5aa8;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 16px;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 22px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0 0 24px;
+        font-size: 15px;
+        line-height: 1.55;
+        color: #475569;
+      }
+      button {
+        appearance: none;
+        border: none;
+        border-radius: 10px;
+        background: #0d6dc5;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 600;
+        padding: 12px 24px;
+        cursor: pointer;
+        width: 100%;
+        transition: background 0.15s ease;
+      }
+      button:hover {
+        background: #0b5aa8;
+      }
+      button:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+      .meta {
+        margin-top: 16px;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">Eska Yapı Masaüstü</div>
+      <h1>Sunucuya bağlanılamadı</h1>
+      <p>
+        İnternet bağlantınız kesilmiş veya Eska Yapı sunucusu geçici olarak yanıt
+        vermiyor olabilir. Bağlantınızı kontrol edip tekrar deneyin.
+      </p>
+      <button id="retry-btn" type="button">Bağlantıyı Yeniden Dene</button>
+      <div id="meta" class="meta"></div>
+    </main>
+    <script>
+      const retryBtn = document.getElementById("retry-btn");
+      const meta = document.getElementById("meta");
+
+      if (window.eskaDesktop && window.eskaDesktop.getAppInfo) {
+        window.eskaDesktop.getAppInfo().then((info) => {
+          meta.textContent = `Sürüm ${info.version} · ${info.url}`;
+        }).catch(() => {});
+      }
+
+      retryBtn.addEventListener("click", async () => {
+        retryBtn.disabled = true;
+        retryBtn.textContent = "Bağlanılıyor...";
+        try {
+          if (window.eskaDesktop && window.eskaDesktop.retry) {
+            await window.eskaDesktop.retry();
+          } else {
+            window.location.reload();
+          }
+        } finally {
+          retryBtn.disabled = false;
+          retryBtn.textContent = "Bağlantıyı Yeniden Dene";
+        }
+      });
+    </script>
+  </body>
+</html>

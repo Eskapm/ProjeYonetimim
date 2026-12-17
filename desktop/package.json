@@ -1,0 +1,64 @@
+{
+  "name": "eska-yapi-desktop",
+  "version": "1.0.0",
+  "description": "Eska Yapı Proje Yönetim Sistemi - Windows Masaüstü Uygulaması",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/config.js && node --check src/preload.js && node --check src/main.js",
+    "dist:win": "electron-builder --win --x64",
+    "dist:win:nsis": "electron-builder --win nsis --x64",
+    "dist:win:portable": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.eskayapi.desktop",
+    "productName": "Eska Yapı",
+    "copyright": "Copyright © 2026 Eska Yapı",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Eska-Yapi-${target}-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Eska Yapı",
+      "installerLanguages": [
+        "tr_TR",
+        "en_US"
+      ],
+      "language": "1055",
+      "uninstallDisplayName": "Eska Yapı Proje Yönetimi"
+    }
+  }
+}
